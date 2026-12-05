@@ -946,7 +946,6 @@ def test_unconverted_cbr_never_sits_in_target(converting_handler, monkeypatch):
     filing pass could take and WATCH still holds the .cbr, so api.py's
     "WATCH is empty" wait cannot end."""
     import monitor
-    from cbz_ops.rename import clean_directory_name
 
     h, watch, target, calls = converting_handler
     name = "Series 015 (2024).cbr"
@@ -955,8 +954,8 @@ def test_unconverted_cbr_never_sits_in_target(converting_handler, monkeypatch):
     seen = {}
 
     def slow_convert(path):
-        landed = clean_directory_name(target)
-        seen["target"] = os.listdir(landed) if os.path.isdir(landed) else []
+        # TARGET itself is never cleaned, only folders below it.
+        seen["target"] = os.listdir(target) if os.path.isdir(target) else []
         seen["source_in_watch"] = os.path.exists(src)
         _write(os.path.splitext(path)[0] + ".cbz", b"converted")
         os.remove(path)
@@ -967,7 +966,7 @@ def test_unconverted_cbr_never_sits_in_target(converting_handler, monkeypatch):
     h.reconcile_directory()
 
     assert seen == {"target": [], "source_in_watch": True}
-    assert os.listdir(clean_directory_name(target)) == ["Series 015 (2024).cbz"]
+    assert os.listdir(target) == ["Series 015 (2024).cbz"]
 
 
 def test_converted_cbz_is_renamed_before_the_move(converting_handler, monkeypatch):

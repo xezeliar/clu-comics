@@ -609,3 +609,10 @@ class TestApiReadsCustomHeadersPerDownload:
         assert calls
         for call in calls:
             assert [ast.unparse(a) for a in call.args[1:]] == ["hdrs", "basic_headers"]
+
+
+def test_ipv4_mapped_is_judged_as_ipv4():
+    """On CPython < 3.12.4 ::ffff:0:0/96 reads as reserved; the guard must not care."""
+    assert url_guard.blocked_reason("::ffff:93.184.216.34") is None
+    assert url_guard.blocked_reason("::ffff:127.0.0.1") is not None
+    assert url_guard.blocked_reason("::ffff:10.0.0.1") is not None

@@ -763,7 +763,11 @@ class DownloadCompleteHandler(FileSystemEventHandler):
                         continue
                     kept.append(d)
                 dirs[:] = kept
-                for file in files:
+                # Sorted, so a .cbr is seen before its .cbz sibling: the
+                # existing .cbz then blocks the conversion. Unsorted (macOS
+                # lists .cbz first) the .cbz moved on and the .cbr was
+                # converted into a duplicate " (1).cbz".
+                for file in sorted(files):
                     file_path = os.path.join(root, file)
                     if is_hidden(file_path):
                         continue
