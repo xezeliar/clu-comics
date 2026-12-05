@@ -311,9 +311,15 @@ class TestBucketWait:
             base = bucket.now() - 3_000_000  # 50 min ago
             for i in range(200):
                 bucket.put(RateItem("comicvine", base + i * 1100, 1))
+            # The oldest item ages out an hour after it went in. Measure from
+            # the clock now, not from before the 200 puts: under a loaded
+            # parallel run those SQLite writes alone took ~4s.
+            def ages_out_in(i):
+                return (base + i * 1100 + 3_600_000 - bucket.now()) / 1000
+
             with patch.dict(cv._CV_CLIENT_CACHE, {"k": cv.ComicVineClient(client)}, clear=True):
-                assert cv._bucket_wait_seconds(1) == pytest.approx(600, abs=2)
-                assert cv._bucket_wait_seconds(3) == pytest.approx(602, abs=2)
+                assert cv._bucket_wait_seconds(1) == pytest.approx(ages_out_in(0), abs=2)
+                assert cv._bucket_wait_seconds(3) == pytest.approx(ages_out_in(2), abs=2)
             with patch.dict(cv._CV_CLIENT_CACHE, {}, clear=True):
                 assert cv._bucket_wait_seconds(1) == 0
         finally:
