@@ -12903,7 +12903,8 @@ def get_pull_list_this_week(today):
     """Issues of mapped series with a store date in the current store week
     (Sunday to Saturday), soonest first.
 
-    Each carries `found` (owned) and the newest download for it: `download_id`
+    Each carries `found` (owned), `file_path` (the owned file, when one is
+    matched) and the newest download for it: `download_id`
     and `download_status` (queued, failed...), plus `search_outcome`, the
     newest search's result, for the strip's state line.
     """
@@ -12919,6 +12920,7 @@ def get_pull_list_this_week(today):
                 SELECT s.id AS series_id, s.name, s.volume, i.number, i.store_date, i.image,
                        CASE WHEN cs.found = 1 OR ims.status IS NOT NULL
                             THEN 1 ELSE 0 END AS found,
+                       CASE WHEN cs.found = 1 THEN cs.file_path END AS file_path,
                        (SELECT d.download_id FROM download_run_items d
                          WHERE d.series_id = s.id AND d.issue_number = i.number
                          ORDER BY d.id DESC LIMIT 1) AS download_id,

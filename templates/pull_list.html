@@ -130,8 +130,11 @@
             <li>
                 <a href="{{ url_for('series.series_view', slug=slug) }}" class="text-decoration-none d-block"
                     aria-label="{{ it.name }} #{{ it.number }}">
-                    {% if it.image %}<img src="{{ it.image }}" alt="" loading="lazy">
-                    {% else %}<span class="pl-nocover">{{ it.name }}</span>{% endif %}
+                    {#- A provider cover can be gone (Metron deletes a replaced one):
+                        on error the name placeholder takes its place. -#}
+                    {% if it.cover %}<img src="{{ it.cover }}" alt="" loading="lazy"
+                        onerror="this.onerror=null;this.hidden=true;this.nextElementSibling.hidden=false">{% endif %}
+                    <span class="pl-nocover"{% if it.cover %} hidden{% endif %}>{{ it.name }}</span>
                     <span class="d-block small mt-1">{{ it.name }} #{{ it.number }}</span>
                 </a>
                 <p class="pl-state mb-0{% if it.state_tone == 'bad' %} text-danger-emphasis{% endif %}">

@@ -120,6 +120,14 @@ class TestThisWeek:
         create_issue(issue_id=21, series_id=2, number="1", store_date=TODAY)
         rows = get_pull_list_this_week(TODAY)
         assert [(r["name"], r["found"]) for r in rows] == [("A", 1)]
+        assert rows[0]["file_path"] == "/data/x.cbz"
+
+    def test_no_file_path_for_an_issue_not_owned(self, pub):
+        from core.database import get_pull_list_this_week
+        create_series(series_id=1, name="A", publisher_id=pub)
+        i = create_issue(issue_id=11, series_id=1, number="1", store_date=TODAY)
+        _mark(1, i, 1, False)
+        assert get_pull_list_this_week(TODAY)[0]["file_path"] is None
 
 
 class TestAttentionAndBar:

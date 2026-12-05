@@ -609,10 +609,19 @@ def _week_state(item):
 
 
 def _this_week_items(rows):
+    """Strip items with their state line and the cover to show.
+
+    An issue you own shows its own file's thumbnail. The provider's cover URL
+    goes stale: Metron replaces a solicitation cover with the final one under
+    a new file name and deletes the old file, and the stored URL is only
+    refreshed when the series is re-synced.
+    """
     out = []
     for r in rows:
         state, tone = _week_state(r)
-        out.append(dict(r, state=state, state_tone=tone))
+        cover = (url_for("get_thumbnail", path=r["file_path"]) if r.get("file_path")
+                 else r.get("image"))
+        out.append(dict(r, state=state, state_tone=tone, cover=cover))
     return out
 
 

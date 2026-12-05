@@ -2677,6 +2677,31 @@ class TestPullListRedesign:
         # Wording shared with the Downloads page.
         assert "Not searched yet" in html
 
+    def test_strip_cover_falls_back_and_prefers_the_owned_file(self, app, client_with_data):
+        TestPullListPage._register_slug_global(app)
+        from datetime import date
+        from core.database import db_conn, save_collection_status_bulk
+        today = date.today().isoformat()
+        self._issue(100, "77", today, 7777)
+        self._issue(100, "78", today, 7778)
+        with db_conn() as conn:
+            conn.execute("UPDATE issues SET image = 'https://static.metron.cloud/gone.jpg'"
+                         " WHERE id IN (7777, 7778)")
+            conn.commit()
+        save_collection_status_bulk([{
+            "series_id": 100, "issue_id": 7778, "issue_number": "78", "found": 1,
+            "file_path": "/data/Batman/Batman 078.cbz", "file_mtime": 0.0,
+            "matched_via": "filename"}])
+        html = client_with_data.get("/pull-list").get_data(as_text=True)
+        strip = html[html.index('id="plWeekTitle"'):html.index("</section>", html.index('id="plWeekTitle"'))]
+        # Not owned: the provider cover, with the name placeholder behind it.
+        assert 'src="https://static.metron.cloud/gone.jpg"' in strip
+        assert "this.nextElementSibling.hidden=false" in strip
+        assert '<span class="pl-nocover" hidden>Batman</span>' in strip
+        # Owned: its own file's thumbnail, not the provider's (stale) URL.
+        assert "Batman+078.cbz" in strip or "Batman%20078.cbz" in strip
+        assert strip.count("static.metron.cloud/gone.jpg") == 1
+
     def test_no_strip_when_nothing_is_out_this_week(self, app, client_with_data):
         TestPullListPage._register_slug_global(app)
         html = client_with_data.get("/pull-list").get_data(as_text=True)
