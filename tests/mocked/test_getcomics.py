@@ -287,6 +287,15 @@ class TestSearchGetcomics:
 
 class TestGetDownloadLinks:
 
+    @pytest.fixture(autouse=True)
+    def _no_flaresolverr_clearance(self, monkeypatch):
+        # These tests are about the fresh-scraper swap. In the Docker image
+        # FlareSolverr is installed and on by default, and a clearance another
+        # test cached for getcomics.org gets applied on the first challenge,
+        # spending an attempt without a swap.
+        monkeypatch.setattr("models.getcomics.flaresolverr.clear_challenge",
+                            lambda *a, **k: False)
+
     @patch("models.getcomics.scraper")
     def test_extracts_links_by_title_attribute(self, mock_scraper):
         mock_scraper.get.return_value = _mock_response(DOWNLOAD_LINKS_BY_TITLE_HTML)
