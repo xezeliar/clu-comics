@@ -118,11 +118,13 @@ class TestMonitorClaimsBeforeTheMove:
         claim = monitor_move_file.index("compress_status.begin(target_path)")
         assert "if self.auto_compress:" in monitor_move_file[claim - 80:claim]
 
-    def test_a_converted_cbz_is_claimed_before_the_compress(self, monitor_move_file):
-        final = monitor_move_file.index("compress_status.begin(final_target_path)")
-        compress = monitor_move_file.index("auto_compress(final_target_path, monitor_logger)")
-        assert final < compress
-        assert "final_target_path != target_path" in monitor_move_file[final - 160:final]
+    def test_the_claimed_path_is_the_one_compressed(self, monitor_move_file):
+        """Conversion happens in WATCH (#870), so the moved file is final: the
+        path claimed before the move is the path compressed after it."""
+        assert "final_target_path" not in monitor_move_file
+        claim = monitor_move_file.index("compress_status.begin(target_path)")
+        compress = monitor_move_file.index("auto_compress(target_path, monitor_logger)")
+        assert claim < compress
 
     def test_every_claim_is_released_after_the_try_block(self, monitor_move_file):
         """After the except, so a failed move or a failed compress cannot leave

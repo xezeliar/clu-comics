@@ -170,17 +170,14 @@ class TestAutoCompress:
         assert big_cbz.read_bytes() == b"new content"
 
 
-def test_monitor_compresses_after_conversion_when_enabled():
-    """Structural: the hook sits after the CBR->CBZ block, before the move is
-    reported, and is gated on the setting (monitor.py cannot run in tests)."""
+def test_monitor_compresses_after_the_move_when_enabled():
+    """Structural: the hook sits after the move, before the move is reported,
+    and is gated on the setting (monitor.py cannot run in tests)."""
     import pathlib
     src = (pathlib.Path(__file__).resolve().parents[2] / "monitor.py").read_text()
-    hook = src.index("auto_compress(final_target_path, monitor_logger)")
-    assert src.index("convert_to_cbz(target_path)") < hook < src.index("moved = True", hook)
-    guard = src.rindex("if self.auto_compress:", 0, hook)
-    # The compress call is inside that block (nothing dedents back out of it first).
-    between = src[guard:hook].split("\n")[1:]
-    assert all(line.startswith("                ") or not line.strip() for line in between)
+    hook = src.index("auto_compress(target_path, monitor_logger)")
+    assert src.index("move_download(filepath, target_path)") < hook < src.index("moved = True", hook)
+    assert "if self.auto_compress and os.path.exists(target_path):" in src[hook - 120:hook]
     assert 'self.auto_compress = get_bool("AUTO_COMPRESS")' in src
 
 
