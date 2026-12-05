@@ -138,9 +138,16 @@ def db_connection(db_path):
         # the thread would outlive the get_db_path patch above, writing to
         # whatever DB the next test is using). Wait for quiet first.
         wait_for_background_analyze()
+        # core.settings caches one snapshot of every setting for 5s. This is a
+        # new database, so a snapshot taken from the previous test's is stale:
+        # without this a setting saved by one test reads back in the next.
+        from core import settings as _settings
+
+        _settings.invalidate()
         conn = get_db_connection()
         yield conn
         conn.close()
+        _settings.invalidate()
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +302,30 @@ def _reset_auth_throttle():
     module = sys.modules.get("core.auth_throttle")
     if module is not None:
         module.throttle.reset()
+
+
+# ---------------------------------------------------------------------------
+# Fixture: the wanted-scan trigger starts no thread (autouse)
+# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def _no_wanted_sweep_trigger(request, monkeypatch):
+    """The Usenet and DC++ pollers ask for a TARGET scan when a job completes
+    (``core.wanted_sweep_trigger``, #863). The real request starts a daemon
+    thread that, ten seconds later, imports ``app`` -- from whatever test is
+    running by then. Tests of the trigger itself opt back in with
+    ``@pytest.mark.real_sweep_trigger``."""
+    if request.node.get_closest_marker("real_sweep_trigger"):
+        yield
+        return
+    try:
+        import core.wanted_sweep_trigger as trigger
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(
+        trigger, "request_sweep_after_watch_drains", lambda *a, **k: False
+    )
+    yield
 
 
 # ---------------------------------------------------------------------------

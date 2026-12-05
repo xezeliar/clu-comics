@@ -647,6 +647,160 @@ class TestCollectedVolumes:
         assert _found(status) == []
 
 
+class TestFormatWordAfterTheYear:
+    """#857: "Symbiote Spider-Man (2019) Volume 01 TPB.cbz" in the five-issue
+    series' folder was #1, so #1 read as owned and was never searched for."""
+
+    MINI = ["1", "2", "3", "4", "5"]
+
+    def _status(self, tmp_path, series, filenames, issues, pattern):
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(tmp_path, series, filenames, issues, pattern)
+        issue_objs, series_obj = _objs(series_id)
+        return match_issues_to_collection(path, issue_objs, series_obj, use_cache=False), path
+
+    @pytest.mark.parametrize("pattern", [RENAME_PATTERN, ""])
+    @pytest.mark.parametrize("series,filename", [
+        ("Symbiote Spider-Man", "Symbiote Spider-Man (2019) Volume 01 TPB.cbz"),
+        ("What If? Age of Ultron", "What If - Age of Ultron (2014) Volume 01 TPB.cbr"),
+        ("Venom: First Host", "Venom - First Host (2018) Volume 01 TPB.cbz"),
+    ])
+    def test_a_trade_is_not_issue_one(self, db_connection, tmp_path, series, filename, pattern):
+        status, _path = self._status(tmp_path, series, [filename], self.MINI, pattern)
+        assert _found(status) == []
+
+    def test_the_real_issue_beside_it_is_the_one_found(self, db_connection, tmp_path):
+        status, _path = self._status(
+            tmp_path, "Symbiote Spider-Man",
+            ["Symbiote Spider-Man (2019) Volume 01 TPB.cbz",
+             "Symbiote Spider-Man 001 (2019).cbz"],
+            self.MINI, "",
+        )
+        assert _found(status) == ["1"]
+        assert status["1"]["file_path"].endswith("Symbiote Spider-Man 001 (2019).cbz")
+
+    def test_its_comicinfo_number_does_not_claim_the_issue(self, db_connection, tmp_path):
+        """A trade is tagged <Number>1 of a volume with the same name."""
+        import os
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(tmp_path, "Symbiote Spider-Man", [], self.MINI, "")
+        _cbz(os.path.join(path, "Symbiote Spider-Man (2019) Volume 01 TPB.cbz"),
+             "Symbiote Spider-Man", 1)
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert _found(status) == []
+
+    @pytest.mark.parametrize("pattern", [RENAME_PATTERN, ""])
+    def test_a_one_book_trade_series_keeps_its_file(self, db_connection, tmp_path, pattern):
+        """ComicVine's "All-New Doop" TPB volume: one issue, named "TPB"."""
+        status, _path = self._status(
+            tmp_path, "All-New Doop", ["All-New Doop (2014) Volume 01 TPB.cbz"],
+            [("1", "TPB")], pattern,
+        )
+        assert _found(status) == ["1"]
+
+    @pytest.mark.parametrize("filename", [
+        "Nightwing 001 (2016) - Annual Checkup.cbz",
+        "Nightwing 001 (2016) (Digital) (TPB-Empire).cbz",
+        "Nightwing (2016) Volume 001.cbz",
+    ])
+    def test_a_real_issue_is_still_owned(self, db_connection, tmp_path, filename):
+        """Title text after the year, a release tag, and a name with no format
+        word at all are not format labels."""
+        status, _path = self._status(tmp_path, "Nightwing", [filename], ["1", "2"], "")
+        assert _found(status) == ["1"]
+
+    YEAR_FIRST = "{series_name} ({volume_year}) #{issue_number} - {issue_title}"
+
+    @pytest.mark.parametrize("pattern", [YEAR_FIRST, ""])
+    @pytest.mark.parametrize("filename", [
+        "Batman (2016) #058 - Annual Checkup.cbz",
+        "Batman (2016) #058 - The Omnibus Job.cbz",
+        "Batman (2016) 058 - Hardcover Heroes.cbz",
+    ])
+    def test_a_year_first_name_is_still_owned(self, db_connection, tmp_path, filename, pattern):
+        """The #857 check skipped these before any tier ran: no number sits
+        before the year, and the issue's title carries a format word."""
+        status, _path = self._status(tmp_path, "Batman", [filename], ["57", "58"], pattern)
+        assert _found(status) == ["58"]
+
+    def test_a_tagged_year_first_name_is_still_owned(self, db_connection, tmp_path):
+        """Skipped before the ComicInfo tier too, so tags did not rescue it."""
+        import os
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(tmp_path, "Batman", [], ["57", "58"], "")
+        _cbz(os.path.join(path, "Batman (2016) #058 - Annual Checkup.cbz"), "Batman", 58)
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert _found(status) == ["58"]
+
+    @pytest.mark.parametrize("pattern", [RENAME_PATTERN, ""])
+    def test_a_one_shot_is_its_series_only_issue(self, db_connection, tmp_path, pattern):
+        import os
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(
+            tmp_path, "Batman: The Killing Joke", [], ["1"], pattern)
+        _cbz(os.path.join(path, "Batman - The Killing Joke (1988) One-Shot.cbz"),
+             "Batman: The Killing Joke", 1)
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert _found(status) == ["1"]
+
+    def test_a_trade_series_named_by_spelled_out_volumes(self, db_connection, tmp_path):
+        status, _path = self._status(
+            tmp_path, "Saga",
+            ["Saga (2012) Volume 01 TPB.cbz", "Saga (2012) Volume 02 TPB.cbz"],
+            [("1", "Volume One"), ("2", "Volume Two"), ("3", "Volume Three")], "",
+        )
+        assert _found(status) == ["1", "2"]
+
+
+class TestComicInfoSeriesPunctuation:
+    """The ComicInfo tier compared series names as raw substrings, so a file
+    tagged with the name as it is written on disk never matched a series whose
+    name carries a colon."""
+
+    @pytest.mark.parametrize("series,tagged", [
+        ("Batman: The Dark Knight", "Batman - The Dark Knight"),
+        ("Spider-Man", "Spider Man"),
+        ("Patsy Walker, A.K.A. Hellcat!", "Patsy Walker A.K.A. Hellcat"),
+    ])
+    def test_a_tagged_file_matches_whatever_its_name(self, db_connection, tmp_path, series, tagged):
+        import os
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(tmp_path, series, [], ["1", "5"], "")
+        # No number in the filename, so only the ComicInfo tier can find it.
+        _cbz(os.path.join(path, "scan.cbz"), tagged, 5)
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert _found(status) == ["5"]
+
+    def test_another_series_is_still_refused(self, db_connection, tmp_path):
+        import os
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup_named(tmp_path, "Batman: The Dark Knight", [], ["1", "5"], "")
+        _cbz(os.path.join(path, "scan.cbz"), "Superman", 5)
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert _found(status) == []
+
+
 class TestRangeFiles:
     def test_every_issue_in_the_range_is_owned(self, db_connection, tmp_path):
         from helpers.collection import match_issues_to_collection
@@ -674,3 +828,70 @@ class TestRangeFiles:
         status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
 
         assert _found(status) == ["1", "4", "6"]
+
+
+TITLE_PATTERN = "{series_name} #{issue_number} - {issue_title} ({year})"
+
+REPORTED = [
+    ("Absolute Batman",
+     "Absolute Batman #22 - The Straw Man, Part 4 - The Crooked House (2026).cbz", "22", "4"),
+    ("Flash - The Fastest Man Alive",
+     "Flash - The Fastest Man Alive #10 - Full Throttle, Part 2 - Cold Case (2007).cbz", "10", "2"),
+    ("The Flash",
+     "The Flash #14 - Gorilla Warfare, Part 2 - Last Ape Standing (2013).cbz", "14", "2"),
+    ("Flash",
+     "Flash #135 - Three of a Kind, Part 3 - Death at The Top of The World (1998).cbz", "135", "3"),
+    ("Young Justice",
+     "Young Justice #13 - Heck's Angels, Part 3 - Dis, Dat and De Other (1999).cbz", "13", "3"),
+]
+
+
+class TestPartNumberInTitleIsNotTheIssue:
+    """Follow-up to #874, from reported filenames. With a rename pattern that
+    puts a title after the number, the pattern tier's wildcard gap ran over
+    the file's own number, so "#22 - The Straw Man, Part 4 - The Crooked
+    House" fitted #4. #4 claimed the file and #22 read as missing."""
+
+    @pytest.mark.parametrize("name,filename,number,part", REPORTED)
+    def test_file_is_its_own_issue(self, db_connection, tmp_path, name, filename, number, part):
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup(
+            tmp_path, [filename], [part, number], pattern=TITLE_PATTERN, name=name
+        )
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert status[number]["found"] is True
+        assert status[number]["file_path"].endswith(filename)
+        assert status[part]["found"] is False
+
+    def test_both_issues_owned_keep_their_own_files(self, db_connection, tmp_path):
+        from helpers.collection import match_issues_to_collection
+
+        four = "Absolute Batman #4 - The Zoo, Part 4 - Finale (2025).cbz"
+        twenty_two = REPORTED[0][1]
+        series_id, path = _setup(
+            tmp_path, [twenty_two, four], ["4", "22"],
+            pattern=TITLE_PATTERN, name="Absolute Batman",
+        )
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert status["4"]["file_path"].endswith(four)
+        assert status["22"]["file_path"].endswith(twenty_two)
+
+    def test_title_pattern_still_matches_a_plain_name(self, db_connection, tmp_path):
+        from helpers.collection import match_issues_to_collection
+
+        series_id, path = _setup(
+            tmp_path, ["Absolute Batman #22 - The Crooked House (2026).cbz"], ["22"],
+            pattern=TITLE_PATTERN, name="Absolute Batman",
+        )
+        issue_objs, series_obj = _objs(series_id)
+
+        status = match_issues_to_collection(path, issue_objs, series_obj, use_cache=False)
+
+        assert status["22"]["found"] is True

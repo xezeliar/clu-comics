@@ -510,3 +510,58 @@ body.rl-issue-select #rlItems { margin-bottom: 5rem; }
    clear of the kebab menu. */
 .rl-folder-link { min-width: 0; padding-right: 2.5rem; }
 .rl-folder-text { min-width: 0; flex: 1 1 auto; }
+
+@keyframes bulkBarPulse {
+    0%, 100% { box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55), 0 -2px 0 rgba(13, 110, 253, 0.45); }
+    50% { box-shadow: 0 -8px 32px rgba(13, 110, 253, 0.6), 0 -2px 0 rgba(13, 110, 253, 1); }
+}
+
+/* Force readable text on the dark bar, regardless of Bootswatch theme. */
+.reading-list-bulk-action-bar .btn-outline-light {
+    color: #fff !important;
+    border-color: rgba(255, 255, 255, 0.75);
+    background-color: transparent;
+}
+
+.reading-list-bulk-action-bar .btn-outline-light:hover,
+.reading-list-bulk-action-bar .btn-outline-light:focus {
+    color: #1a1d21 !important;
+    background-color: #fff;
+    border-color: #fff;
+}
+
+.reading-list-bulk-action-bar #readingListBulkCount {
+    color: #fff;
+    font-size: 1.05rem;
+}
+
+/* GitHub repo browser: a guide line under each open folder, centred on its
+   chevron. Folder rows sit at depth * --tree-step + --tree-gutter
+   (_treeIndent in reading_list.js); keep the numbers in sync. */
+#githubTreeContent {
+    --tree-step: 22px;
+    --tree-gutter: 12px;
+}
+
+#githubTreeContent .tree-children {
+    position: relative;
+}
+
+#githubTreeContent .tree-children::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0.5rem;
+    left: calc(var(--tree-depth, 0) * var(--tree-step) + var(--tree-gutter) + 7px);
+    border-left: 1px solid var(--bs-border-color);
+    pointer-events: none;
+}
+
+#githubTreeContent .tree-item:hover {
+    background-color: var(--bs-tertiary-bg);
+}
+
+/* Shift-click selects a range of lists; without this it also selects text. */
+#githubTreeContent .tree-file {
+    user-select: none;
+}

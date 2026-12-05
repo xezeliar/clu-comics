@@ -83,6 +83,8 @@ SETTINGS_SCHEMA = {
     "DOWNLOAD_PROVIDER_PRIORITY": _s("download_provider_priority", _S, "pixeldrain,download_now,mega", "downloads"),
     "PIXELDRAIN_API_KEY": _s("pixeldrain_api_key", _S, "", "downloads"),
     "HEADERS": _s("custom_headers", _S, "", "downloads"),
+    # Kavita reading sync: the server every user's own auth key is used against.
+    "KAVITA_SERVER_URL": _s("kavita_server_url", _S, "", "downloads"),
     # Owner opt-out for core.url_guard's address check (LAN download hosts,
     # fake-ip / split-horizon DNS). Off by default. Never in an ini.
     "DOWNLOAD_ALLOW_PRIVATE_HOSTS": _s("download_allow_private_hosts", _B, False, "downloads"),
@@ -156,6 +158,10 @@ SETTINGS_SCHEMA = {
     # JSON counts of the last Mylar3 import (models/mylar_import.py). The job
     # itself is forgotten after 15 minutes; the wizard's status reads this.
     "MYLAR_IMPORT_LAST_RUN": _s("mylar_import_last_run", _S, "", "onboarding"),
+    # GitHub repos the "Import from GitHub" browser offers (core/cbl_repos.py):
+    # comma-separated "owner/repo" or "owner/repo@branch". "" means none —
+    # the user removed them all, which is not the same as unset. Never in an ini.
+    "CBL_GITHUB_REPOS": _s("cbl_github_repos", _S, "DieselTech/CBL-ReadingLists", "reading_lists"),
 }
 
 # Legacy ini keys that are *not* plain preferences, or that stay out of the

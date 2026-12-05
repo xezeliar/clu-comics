@@ -15,6 +15,7 @@ from helpers.collection import (
     strip_month_token,
     strip_empty_groups,
     build_series_match_names,
+    names_other_format_after_year,
     names_other_publication_type,
     filename_contradicts_issue,
     issue_match_key,
@@ -651,6 +652,76 @@ class TestNamesOtherPublicationType:
         )
 
 
+class TestFormatAfterYear:
+    """helpers.collection.names_other_format_after_year (#857).
+
+    "Series (2019) Volume 01 TPB" is another manager's name for a trade. The
+    format word follows the first group, where names_other_publication_type
+    does not look. It counts only when no issue number precedes the group:
+    after a number, the same text is the issue's title.
+    """
+
+    @pytest.mark.parametrize("filename,series", [
+        ("Symbiote Spider-Man (2019) Volume 01 TPB.cbz", "Symbiote Spider-Man"),
+        ("What If - Age of Ultron (2014) Volume 01 TPB.cbr", "What If? Age of Ultron"),
+        ("Venom - First Host (2018) Volume 01 TPB.cbz", "Venom: First Host"),
+        ("Batman (2016) Annual 001.cbz", "Batman"),
+        # The number in the series name is not an issue number.
+        ("Spider-Man 2099 (1992) Volume 01 TPB.cbz", "Spider-Man 2099"),
+        ("Symbiote Spider-Man [2019] TPB (Digital).cbz", "Symbiote Spider-Man"),
+        # A volume marker or an ordinal opening the tail is not an issue number.
+        ("Batman (2016) v2 TPB.cbz", "Batman"),
+        ("Batman (2016) 1st Annual.cbz", "Batman"),
+    ])
+    def test_format_label_after_the_year(self, filename, series):
+        assert names_other_format_after_year(filename, series)
+
+    @pytest.mark.parametrize("filename,series", [
+        # Title text after the issue number and year.
+        ("Nightwing 001 (2016) - Annual Checkup.cbz", "Nightwing"),
+        ("Batman 050 (2018) Wedding Annual tie-in.cbz", "Batman"),
+        # Release tags live in groups and are never read.
+        ("Nightwing 001 (2016) (Digital) (TPB-Empire).cbz", "Nightwing"),
+        ("Nightwing (2016) (TPB-Empire).cbz", "Nightwing"),
+        # No format word.
+        ("Nightwing (2016) Volume 001.cbz", "Nightwing"),
+        # No group: names_other_publication_type's ground.
+        ("Nightwing TPB Vol 01.cbz", "Nightwing"),
+        # The series is the format.
+        ("Batman TPB (2019) Volume 01 TPB.cbz", "Batman TPB"),
+        ("Batman (2016) Annualized 001.cbz", "Batman"),
+        # A rename pattern with the year first: the number opens the text
+        # after the group, and what follows it is the issue's title.
+        ("Batman (2016) #058 - Annual Checkup.cbz", "Batman"),
+        ("Batman (2016) 058 - The Omnibus Job.cbz", "Batman"),
+        ("Batman (2016) - 058 - Hardcover Heroes.cbz", "Batman"),
+        ("Batman (2016) Issue 058 - Annual Checkup.cbz", "Batman"),
+        ("Amazing Spider-Man (1963) #-1 - Giant-Size Flashback.cbz", "Amazing Spider-Man"),
+    ])
+    def test_not_a_format_label(self, filename, series):
+        assert not names_other_format_after_year(filename, series)
+
+    @pytest.mark.parametrize("text,expected", [
+        ("#058 - Annual Checkup", True),
+        (" 058", True),
+        (" - 058 - Title", True),
+        (" Issue 12", True),
+        (" #-1", True),
+        (" 078.BEY", True),
+        (" Volume 01 TPB", False),
+        (" v2 TPB", False),
+        (" 1st Annual", False),
+        (" Annual 001", False),
+        (" One-Shot", False),
+        ("", False),
+        (None, False),
+    ])
+    def test_leads_with_issue_number(self, text, expected):
+        from core.filename_parse import leads_with_issue_number
+
+        assert leads_with_issue_number(text) is expected
+
+
 class TestStrictGap:
     """The spin-off guard is opt-in, so only the move path changes.
 
@@ -794,6 +865,63 @@ class TestVolumeNumberIsNotTheIssue:
     def test_the_loose_matcher_is_unchanged(self):
         regex = generate_filename_pattern(self.PATTERN, "Batman", "2")
         assert regex.match("Batman v2 012.cbz")
+
+
+class TestCopySuffixIsNotTheIssue:
+    """#859: a second copy saved as "Series 058 (2010) (1).cbz" was filed as
+    #1. The gap took a lone "(", ran over the file's own number and stopped
+    inside the suffix."""
+
+    PATTERN = "{series_name} {issue_number}"
+    MASM = "Marvel Adventures Spider-Man"
+
+    def _strict(self, series, number, pattern=None):
+        return generate_filename_pattern(
+            pattern or self.PATTERN, series, number, strict_gap=True
+        )
+
+    @pytest.mark.parametrize("series, number, filename", [
+        (MASM, "1", "Marvel Adventures Spider-Man 058 (2010) (1).cbz"),
+        (MASM, "1", "Marvel Adventures Spider-Man 058 (1).cbz"),
+        ("Batman", "2", "Batman 012 (2010) (2).cbz"),
+        ("Batman", "2", "Batman 012 [2].cbz"),
+        ("Batman", "3", "Batman #012 (2010) (Digital) (3).cbz"),
+        # The same hole, without a copy: the year group is not the issue.
+        ("Batman", "2010", "Batman 012 (2010).cbz"),
+        ("Batman", "2", "Batman 012 (2 covers).cbz"),
+    ])
+    def test_a_number_inside_a_later_group_is_not_the_issue(
+        self, series, number, filename
+    ):
+        assert not self._strict(series, number).match(filename)
+
+    @pytest.mark.parametrize("series, number, filename", [
+        (MASM, "58", "Marvel Adventures Spider-Man 058 (2010) (1).cbz"),
+        (MASM, "58", "Marvel Adventures Spider-Man 058 (1).cbz"),
+        ("Batman", "12", "Batman 012 (2010) (2).cbz"),
+        ("Batman", "1", "Batman 001 (2016) (1).cbz"),
+        # A whole group before the number is still crossed.
+        ("Batman", "12", "Batman (2016) 012.cbz"),
+        ("Batman", "12", "Batman [2016] (Digital) #012.cbz"),
+    ])
+    def test_the_files_own_number_still_matches(self, series, number, filename):
+        assert self._strict(series, number).match(filename)
+
+    @pytest.mark.parametrize("pattern", [
+        "{series_name} ({issue_number})",
+        "{series_name} (#{issue_number}) ({volume_year})",
+    ])
+    def test_a_pattern_that_brackets_the_number_still_matches(self, pattern):
+        pattern = pattern.replace(" ({volume_year})", "")
+        assert self._strict("Batman", "12", pattern).match("Batman (012).cbz")
+        assert self._strict("Batman", "12", pattern).match("Batman (#012) (2016).cbz")
+        assert not self._strict("Batman", "13", pattern).match("Batman (012).cbz")
+
+    def test_the_loose_matcher_is_unchanged(self):
+        regex = generate_filename_pattern(self.PATTERN, "Batman", "2")
+        assert regex.match("Batman 012 (2010) (2).cbz")
+        loose = generate_filename_pattern("{series_name} ({issue_number})", "Batman", "12")
+        assert loose.match("Batman 012).cbz")
 
 
 class TestFilenameContradictsIssue:
@@ -958,3 +1086,139 @@ class TestDownloadNamedAfterTheHost:
         regex = self._regex("!!!", "1")
         assert not regex.match("Batman 001.cbz")
         assert regex.match("!!! 001.cbz")
+
+
+def _match_pattern(pattern):
+    """The pattern as process_incoming_wanted_issues hands it to the matcher."""
+    return strip_empty_groups(
+        strip_month_token(strip_title_token(strip_year_token(pattern)))
+    )
+
+
+VOLUME_PATTERNS = [
+    "{series_name} {volume_number} #{issue_number} ({volume_year})",
+    "{series_name} {volume_number} {issue_number} ({volume_year})",
+    "{series_name} #{issue_number} V{volume_number} ({volume_year})",
+    "{series_name} {issue_number} ({volume_number}) ({volume_year})",
+    "{series_name} - {volume_number} - {issue_number}",
+]
+
+
+class TestVolumeTokenIsOptional:
+    """#861: {volume_number} compiled to a required bare number, a form the
+    renamer never writes ("v01", or nothing when the volume is unknown), so
+    every download renamed under such a pattern stayed in TARGET and was
+    downloaded again."""
+
+    PATTERN = "{series_name} {volume_number} #{issue_number}"
+
+    @pytest.mark.parametrize("strict", [True, False])
+    @pytest.mark.parametrize("filename", [
+        "Hello Darkness #010 (2025).cbz",       # renamer, volume unknown
+        "Hello Darkness v01 #010 (2025).cbz",   # renamer, volume known
+        "Hello Darkness 1 #010 (2025).cbz",
+        "Hello Darkness Vol. 1 #010 (2025).cbz",
+        "Hello Darkness 010 (2025).cbz",
+    ])
+    def test_the_reported_names_match(self, filename, strict):
+        regex = generate_filename_pattern(
+            self.PATTERN, "Hello Darkness", "10", strict_gap=strict
+        )
+        assert regex.match(filename)
+        assert _no_placeholder_leak(regex)
+
+    @pytest.mark.parametrize("pattern", VOLUME_PATTERNS)
+    @pytest.mark.parametrize("filename", [
+        "Hello Darkness #011 (2025).cbz",
+        "Hello Darkness v01 #011 (2025).cbz",
+        "Hello Darkness v10 #011 (2025).cbz",
+        "Goodbye Darkness v01 #010 (2025).cbz",
+    ])
+    def test_another_issue_or_series_is_refused(self, pattern, filename):
+        regex = generate_filename_pattern(
+            _match_pattern(pattern), "Hello Darkness", "10", strict_gap=True
+        )
+        assert not regex.match(filename)
+
+    def test_a_spin_off_is_still_refused(self):
+        regex = generate_filename_pattern(
+            self.PATTERN, "TMNT", "3", strict_gap=True
+        )
+        assert not regex.match("TMNT v01 - Nightwatcher 003 (2024).cbz")
+
+    # The #807 tables again, under a pattern that carries the token.
+    @pytest.mark.parametrize("series, number, filename", [
+        ("Green Lantern", "3", "Green Lantern V3 045 (1993).cbz"),
+        ("Batman", "2", "Batman v2 012.cbz"),
+        ("Batman", "3", "Batman Vol. 3 - 050 (2018).cbz"),
+        ("Batman", "3", "Batman Volume 3 #50.cbz"),
+        ("X-Men", "2", "X-Men v2_012 (1992).cbz"),
+    ])
+    def test_the_volume_is_still_not_the_issue(self, series, number, filename):
+        regex = generate_filename_pattern(
+            self.PATTERN, series, number, strict_gap=True
+        )
+        assert not regex.match(filename)
+
+    @pytest.mark.parametrize("series, number, filename", [
+        ("Green Lantern", "45", "Green Lantern V3 045 (1993).cbz"),
+        ("Batman", "12", "Batman v2 012.cbz"),
+        ("Batman", "50", "Batman Vol. 3 - 050 (2018).cbz"),
+        ("Batman", "50", "Batman Volume 3 #50.cbz"),
+        ("Batman", "3", "Batman v3 003 (2016).cbz"),
+        ("Saga", "7", "Saga v07 (2015).cbz"),
+        ("Saga", "7", "Saga v07.cbz"),
+        ("Absolute Flash", "2", "Absolute Flash V02 - Of Two Worlds 2025.cbz"),
+    ])
+    def test_the_issue_and_the_collected_volume_still_match(
+        self, series, number, filename
+    ):
+        regex = generate_filename_pattern(
+            self.PATTERN, series, number, strict_gap=True
+        )
+        assert regex.match(filename)
+
+
+class TestRenamerOutputRoundTrips:
+    """Whatever the renamer writes for a pattern, the filing matcher built
+    from that same pattern must accept. A token the two read differently
+    strands every download (#861, and the separator fix before it)."""
+
+    PATTERNS = VOLUME_PATTERNS + [
+        "{series_name} {issue_number} ({volume_year})",
+        "{series_name} #{issue_number} ({volume_year})",
+        "{series_name} - {issue_number} ({issue_month_M}, {issue_year})",
+        "{series_name} #{issue_number} [{issue_month_m}-{issue_year}]",
+        "{series_name} {issue_number} - {issue_title} ({volume_year})",
+        "{series_name} {volume_number} #{issue_number} - {issue_title} ({issue_year})",
+    ]
+
+    VALUES = [
+        {},
+        {"volume_number": "v01"},
+        {"volume_number": "v2"},
+        {"issue_title": "The Dawn"},
+        {"volume_number": "v01", "issue_title": "The Dawn",
+         "issue_month_M": "July", "issue_month_m": "07", "issue_year": "2025"},
+    ]
+
+    @pytest.mark.parametrize("pattern", PATTERNS)
+    @pytest.mark.parametrize("extra", VALUES)
+    def test_the_matcher_accepts_the_renamers_name(self, pattern, extra):
+        from cbz_ops.rename import apply_custom_pattern
+
+        values = {"series_name": "Hello Darkness", "issue_number": "010",
+                  "year": "2025"}
+        values.update(extra)
+        name = apply_custom_pattern(values, pattern)
+        assert name, "the renamer produced nothing for this pattern"
+
+        regex = generate_filename_pattern(
+            _match_pattern(pattern), "Hello Darkness", "10", strict_gap=True
+        )
+        assert regex.match(name + ".cbz"), (name, regex.pattern)
+
+        other = generate_filename_pattern(
+            _match_pattern(pattern), "Hello Darkness", "11", strict_gap=True
+        )
+        assert not other.match(name + ".cbz"), (name, other.pattern)

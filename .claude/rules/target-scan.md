@@ -91,7 +91,7 @@ any future caller of the matcher.
 
 **3. Nothing serialised the pass.** `api.py` runs it on a bare daemon thread per
 completed download and `routes/series.py` runs it inline for
-`/api/scan-downloads`; one reported log has ~9 running at once, every line
+`/api/scan-downloads` (a third caller, the pollers' trigger, is below); one reported log has ~9 running at once, every line
 duplicated two and three times, and an ENOENT storm as the losers moved files a
 winner already had.
 
@@ -105,6 +105,28 @@ refused claim asks the holder for one more pass (bounded by
 a caller that stands down silently can strand a file in TARGET until the next
 download finishes. `/api/scan-downloads` answers **409** rather than reporting a
 scan it did not run.
+
+**The Usenet and DC++ pollers ask through `core/wanted_sweep_trigger.py` (#863).**
+api.py's trigger is a closure in its in-process download path, so a download
+that finished in SABnzbd or AirDC++ was moved into WATCH, on to TARGET, and
+never filed until the user pressed "Scan Download Directory". Both pollers'
+`_set_status` now call `request_sweep_after_watch_drains()` for `complete`
+and `complete_no_move` (the client-completes-into-WATCH layout).
+
+- **One waiter thread, not one per download.** A request while it waits
+  extends the deadline; a batch of NZBs is one thread and one pass.
+- **`requested` is cleared before each look at WATCH, never after.** A request
+  made after the look that starts a pass earns another round; giving up the
+  waiter slot and "nobody asked meanwhile" are one step under the lock.
+- **A timeout still scans**, unlike api.py's copy. Only finished files reach
+  TARGET (#870), and one archive stuck in WATCH must not stop every later
+  download being filed.
+- `tests/conftest.py` stubs the request in every test (the real one imports
+  `app` from a thread ten seconds later); `@pytest.mark.real_sweep_trigger`
+  opts back in. Tests: `tests/unit/test_wanted_sweep_trigger.py`,
+  `TestWantedSweepRequest` in `tests/mocked/test_usenet.py` and `test_dcpp.py`.
+- Not covered: with Folder Monitoring off nothing drains WATCH for these two
+  paths at all.
 
 > **"Is a re-run owed?" and "release the claim" are one step under the lock**
 > (`finish_target_sweep_pass`). They used to be two, and a request landing
@@ -223,6 +245,46 @@ Tests: `TestPageCountIsNotTheIssue`, `TestVolumeNumberIsNotTheIssue` and `TestFi
 `tests/unit/test_match_wanted_to_files.py`,
 `TestAutoMetadataFollowsTheFiledIssue` in
 `tests/unit/test_wanted_scan_target_guard.py`.
+
+### The matcher must accept what the renamer writes (#861)
+
+`{volume_number}` compiled to a required bare number. The renamer writes `v01`
+or `v2` when it knows the volume and nothing when it does not, so with that
+token in the pattern no renamed download matched: it stayed in TARGET, the
+issue stayed wanted, and the sweep fetched it again after `QUEUE_COOLDOWN_DAYS`.
+
+- **The token is optional in `generate_filename_pattern`** (`_VOLUME_OPTIONAL`),
+  together with its leading space and a literal `V` the pattern writes before
+  it. It is not a `strip_*_token` at the call sites, because three callers
+  build a pattern (`app.py`, `core/problem_replacements.py`, tier 4a) and a
+  strip would have to be pasted into each.
+- **It cannot take a volume marker without its number**, so the #807 rule
+  holds under these patterns too: `Green Lantern V3 045` is not #3.
+- **Only adds matches**, so no `collection_status` purge shipped.
+- `TestRenamerOutputRoundTrips` runs `apply_custom_pattern`'s output through
+  the matcher for each pattern shape. A new rename token gets a row there.
+
+### A copy suffix is not the issue (#859)
+
+`Marvel Adventures Spider-Man 058 (2010) (1).cbz`, a second copy saved by a
+browser, was filed as #1. `_STRICT_GAP`'s last class was `[^A-Za-z]`, which
+takes a lone `(`: the gap ran over the file's own `058`, over `(2010)`, and
+stopped inside the suffix.
+
+- **The gap crosses a bracket only as a whole balanced group.** The class now
+  excludes `()[]`, which is what its comment always claimed. The same edit
+  stops `Batman 012 (2010)` matching #2010.
+- **A pattern that brackets the number keeps that bracket as a literal**
+  (`{series_name} ({issue_number})`), because the gap can no longer absorb it.
+  Strict only. Under such a pattern a `(1)` suffix is still read as #1; the
+  pattern itself says a bracketed number is the issue.
+- **The loose matcher is untouched**, so no `collection_status` purge shipped.
+- Not done: comparing against `fallback_issue_numbers` before the move (the
+  issue's other suggestion). A misread there would strand a correct download
+  in TARGET, and the regex fix needs no second parser.
+
+Tests: `TestCopySuffixIsNotTheIssue` in `tests/unit/test_filename_pattern.py`,
+`TestCopySuffix` in `tests/unit/test_match_wanted_to_files.py`.
 
 ### Never reuse `VARIANT_TYPES` for filename matching
 
