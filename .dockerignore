@@ -10,6 +10,7 @@
 .git
 .github
 .claude
+.impeccable
 
 # Caches and bytecode
 .cache
@@ -24,11 +25,14 @@ requirements-test.txt
 
 # Local runtime state: never bake a developer's database or logs into an image
 logs
+cache
 *.log
 *.db
 *.db-wal
 *.db-shm
 .env
+Downloads
+Comics
 
 # Build inputs and artefacts the container does not use
 extension-builds
