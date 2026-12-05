@@ -93,6 +93,10 @@ def blocked_reason(address):
             reason = blocked_reason(inner)
             if reason:
                 return f"{reason} (embedded in {ip})"
+        if ip.ipv4_mapped is not None:
+            # Judge it as the IPv4 address it is: CPython < 3.12.4 calls all of
+            # ::ffff:0:0/96 reserved, so every public mapped address was blocked.
+            ip = ip.ipv4_mapped
     if ip.is_loopback:
         return "loopback address"
     if ip.is_link_local:

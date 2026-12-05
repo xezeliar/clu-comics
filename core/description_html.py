@@ -65,6 +65,9 @@ _EDGE_JUNK = "".join(chr(c) for c in range(0x00, 0x21)) + "\x7f"
 # Control characters removed anywhere (browsers drop tab/CR/LF inside a URL;
 # the rest are never legitimate).
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# A tag still open at the end of the input. HTML drops it (eof-in-tag); older
+# CPython html.parser flushes it as text instead, so it is removed up front.
+_UNTERMINATED_TAG_RE = re.compile(r"<[A-Za-z/!?][^>]*\Z")
 
 
 def safe_href(value):
@@ -143,6 +146,7 @@ def sanitize_description_html(value):
         return ""
     text = str(value)
     try:
+        text = _UNTERMINATED_TAG_RE.sub("", text)
         return _serialise(BeautifulSoup(text, "html.parser"))
     except Exception as e:  # pragma: no cover - defensive
         app_logger.warning(f"Description sanitizer fell back to plain text: {e}")

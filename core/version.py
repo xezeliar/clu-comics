@@ -2,7 +2,7 @@
 Version information for Comic Library Utilities (CLU)
 """
 
-__version__ = "7.4"
+__version__ = "7.5.2"
 
 # How CLU identifies itself to metadata providers that ask clients not to
 # pretend to be a browser (Metron, MangaDex, MangaUpdates, Bedetheque,
@@ -21,6 +21,6 @@ CLU_USER_AGENT = f"CLU/{__version__}"
 # release, so the update check in app.py keeps announcing it. It is applied
 # after CLU_USER_AGENT on purpose -- providers keep seeing plain "CLU/7.1".
 # Raise the number when publishing a new build of the fork.
-FORK_LABEL = "xezeliar.20261127"
+FORK_LABEL = "xezeliar.20261205"
 UPSTREAM_VERSION = __version__
 __version__ = f"{UPSTREAM_VERSION}+{FORK_LABEL}"

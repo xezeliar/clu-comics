@@ -186,6 +186,10 @@ matches by name exactly as before. Auto-tag on move does not use it yet.
   trade can sort ahead of the issue at 0 bits. A candidate is accepted only
   when the filename agrees on two of series, number and year, a number the
   filename gives never contradicts, and **exactly one** candidate qualifies.
+  Number and year **without the series** count only within
+  `COVER_MATCH_UNNAMED_DISTANCE` (4) bits: "Simon Dark 001 (2007)", a series
+  Metron does not have, was taken for "Marvel Adventures The Avengers" (2006)
+  #1 at 10 bits, and that series went into the folder's cvinfo.
 - **At most two requests per file** (`COVER_MATCH_MAX_CALLS`): distance 10,
   then, only if that returned nothing and the filename has a year, distance 16
   with `cover_year`. The wide search needs series **and** number; unfiltered at
@@ -386,6 +390,18 @@ this, re-tagging a GCD-sourced file with ComicVine wipes its `Genre`.
 > (`routes/bulk_metadata.py`) re-applies snapshotted prior bytes; merging there
 > would carry tags forward from the very metadata being undone, leaving the file
 > in neither the old nor the new state.
+
+> **A page that will not decompress stops the write** (`DamagedArchiveError`).
+> A bad CRC is copied unverified and the write goes on, but a `zlib.error` or
+> `EOFError` has no bytes to copy, and rebuilding without the page would drop
+> it silently. Nothing has been written at that point, so the file is left
+> byte-identical, a `metadata-write` row goes on Library Health, and the
+> message is written for the user because every caller reports `str(e)`. It
+> used to escape raw: `/api/search-metadata` showed "Error -3 while
+> decompressing data: invalid stored block lengths" under a "No Metadata"
+> toast. That route now answers 422 with `damaged: true` and no
+> `parsed_filename` (which would open the refine modal over a search that
+> worked). A clean write clears the path's `metadata-write` row.
 
 Credit roles from ComicVine arrive as ONE comma-joined string per creator
 ("penciler, inker"). `models/comicvine.parse_creator_roles` splits it and

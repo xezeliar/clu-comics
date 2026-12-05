@@ -73,9 +73,63 @@ Things that look arbitrary and are not:
   start "Vol. N"). `Series V02 - Title 2026` is volume 2 there; `Batman v2 012`
   is #12 and `Batman v2 (2011)` is nothing. A spelled-out `Volume 003` is read
   on any series, but only when the name carries no other number.
+- **On a collected series the issue position still outranks the marker
+  (#880).** The collected reading took the first marker anywhere, so
+  `Gambit - Hath No Fury 001 (2005) - Volume 2` (a one-book ComicVine trade
+  volume whose issue #1 is titled "Volume 2") was volume 2. 4c had reported
+  those missing since #795; once 4a asked the same reading (#879) it refused
+  its own hits too, and 195 owned trades in one library became wanted. The
+  marker yields when a number sits before the first group and either the
+  marker comes after the group, or that number follows the marker directly
+  and is not a year (`Squirrel Girl V2 001 (2015)` is #1, the #807 rule).
+  `Saga v07 (2015)`, `Saga v07 2015 (Digital)`, `Series V02 - Title 2026` and
+  `All-New Doop (2014) Volume 01 TPB` are still the volume. The fix is in
+  `filename_parse.issue_numbers`, not at 4a: comparing 4a against the
+  non-collected reading leaves 4c wrong for installs with no rename pattern.
+  Not covered: `Series 022 - Title, Volume 4 (2026)` still reads 4. Shipped a
+  purge (`collection_status_collected_issue_position_purge`).
+- **A format word after the year disqualifies a file only when no number
+  comes before the year (#857).** `Symbiote Spider-Man (2019) Volume 01 TPB`
+  in the five-issue series' folder was #1: `names_other_publication_type`
+  stops at the first `(`, and the spelled-out `Volume 01` was read.
+  `names_other_format_after_year` reads the unbracketed text after the first
+  group, and only when the text before it names no issue. Testing the whole
+  name instead would refuse `Nightwing 001 (2016) - Annual Checkup`, an owned
+  issue that would then be downloaded again. The scan asks it before any tier
+  (the trade is tagged `<Number>1` too) and **never of a collected series**:
+  ComicVine's one-book `All-New Doop` trade volume is correctly
+  `All-New Doop (2014) Volume 01 TPB`. Scan only; the filing and reading-list
+  matchers already refuse these names. Shipped a purge
+  (`collection_status_format_after_year_purge`).
+- **"No number before the year" is not enough, and it shipped that way.** A
+  rename pattern with the year first writes `Batman (2016) #058 - Annual
+  Checkup`, and every such issue with a format word in its title read as
+  missing on both pages, tags or not (the check runs before the ComicInfo
+  tier). The number may sit on either side of the group:
+  `filename_parse.leads_with_issue_number` asks whether the text after it
+  *opens* with one. `Volume 01`, `v2` and `1st` do not count, so the trade is
+  still refused. The scan also **does not ask it of a one-issue series**
+  (`Series (1988) One-Shot` is that issue), and `is_collected_series` reads a
+  spelled-out `Volume One`. Shipped a second purge
+  (`collection_status_format_word_fix_purge`): `collection_status` heals on a
+  series view, `wanted_issues` only when it is empty.
+- **The scan's ComicInfo series test is punctuation-blind as well as raw**
+  (`_comicinfo_names_this_series`, `ascii_words` on both sides). Still a
+  substring test, still loose by design; it only stops `Batman - The Dark
+  Knight` failing against `Batman: The Dark Knight`.
 - **4a's gap is a wildcard, so it refuses a number that follows "of"**
   (`X 012 of 6` is not #6). That check is in the scan, not in
   `generate_filename_pattern`, which the filing matcher shares.
+- **4a also refuses a file that names a different issue in the issue
+  position.** With a pattern that puts a title after the number
+  (`{series_name} #{issue_number} - {issue_title} ({year})`) the wildcard gap
+  ran over the file's own number: `Absolute Batman #22 - The Straw Man, Part 4
+  - The Crooked House (2026)` fitted #4, #4 claimed it, and #22 read as
+  missing whatever its tags said (4b skips a claimed file). 4a now asks the
+  same reading 4c uses (`fallback_issue_numbers`) and skips on positive
+  disagreement only: a name no number is read from, or a range, is still the
+  pattern's. Scan only; the filing matcher's strict gap cannot cross letters.
+  Shipped a purge (`collection_status_title_part_number_purge`).
 - **#792 shipped a purge** (`collection_status_issue_position_purge`): it
   removes matches.
 - **The word gap is derived from `_SEPARATOR_BODY`, never listed by hand.**

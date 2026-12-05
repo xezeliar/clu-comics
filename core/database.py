@@ -1563,6 +1563,106 @@ def _init_db_locked():
             except sqlite3.OperationalError:
                 pass
 
+        # Fourth cause (#857): "Series (2019) Volume 01 TPB.cbz" in a
+        # miniseries folder was cached as #1. The scan now skips that file,
+        # but the found row is only re-checked when the file changes.
+        c.execute(
+            "SELECT value FROM user_preferences "
+            "WHERE key = 'collection_status_format_after_year_purge'"
+        )
+        if not c.fetchone():
+            try:
+                c.execute("DELETE FROM collection_status")
+                purged = c.rowcount
+                c.execute("DELETE FROM wanted_issues")
+                c.execute(
+                    "INSERT OR REPLACE INTO user_preferences (key, value, category, updated_at) "
+                    "VALUES ('collection_status_format_after_year_purge', 'true', 'migration', CURRENT_TIMESTAMP)"
+                )
+                if purged:
+                    app_logger.info(
+                        f"Purged {purged} cached collection-status rows "
+                        "(format-after-year fix); series will re-match on next view"
+                    )
+            except sqlite3.OperationalError:
+                pass
+
+        # Fifth cause: the #857 check also skipped real issues named with the
+        # year first ("Batman (2016) #058 - Annual Checkup"), one-shots and
+        # trades whose issues are named "Volume One", so they were cached as
+        # missing. collection_status heals on the next series view, but
+        # wanted_issues is only rebuilt when it is empty.
+        c.execute(
+            "SELECT value FROM user_preferences "
+            "WHERE key = 'collection_status_format_word_fix_purge'"
+        )
+        if not c.fetchone():
+            try:
+                c.execute("DELETE FROM collection_status")
+                purged = c.rowcount
+                c.execute("DELETE FROM wanted_issues")
+                c.execute(
+                    "INSERT OR REPLACE INTO user_preferences (key, value, category, updated_at) "
+                    "VALUES ('collection_status_format_word_fix_purge', 'true', 'migration', CURRENT_TIMESTAMP)"
+                )
+                if purged:
+                    app_logger.info(
+                        f"Purged {purged} cached collection-status rows "
+                        "(format-word fix); series will re-match on next view"
+                    )
+            except sqlite3.OperationalError:
+                pass
+
+        # Sixth cause: with a rename pattern that puts a title after the
+        # number, the pattern tier gave "X #22 - ..., Part 4 - ... (2026)" to
+        # #4, so #22 was cached as missing and #4 as owned by the wrong file.
+        # wanted_issues is only rebuilt when it is empty.
+        c.execute(
+            "SELECT value FROM user_preferences "
+            "WHERE key = 'collection_status_title_part_number_purge'"
+        )
+        if not c.fetchone():
+            try:
+                c.execute("DELETE FROM collection_status")
+                purged = c.rowcount
+                c.execute("DELETE FROM wanted_issues")
+                c.execute(
+                    "INSERT OR REPLACE INTO user_preferences (key, value, category, updated_at) "
+                    "VALUES ('collection_status_title_part_number_purge', 'true', 'migration', CURRENT_TIMESTAMP)"
+                )
+                if purged:
+                    app_logger.info(
+                        f"Purged {purged} cached collection-status rows "
+                        "(title part-number fix); series will re-match on next view"
+                    )
+            except sqlite3.OperationalError:
+                pass
+
+        # Seventh cause (#880): on a collected series the number before the
+        # year was passed over for a "Volume N" in the title, so "X 001 (2005)
+        # - Volume 2" was cached as missing and the owned trade became wanted.
+        # wanted_issues is only rebuilt when it is empty.
+        c.execute(
+            "SELECT value FROM user_preferences "
+            "WHERE key = 'collection_status_collected_issue_position_purge'"
+        )
+        if not c.fetchone():
+            try:
+                c.execute("DELETE FROM collection_status")
+                purged = c.rowcount
+                c.execute("DELETE FROM wanted_issues")
+                c.execute(
+                    "INSERT OR REPLACE INTO user_preferences (key, value, category, updated_at) "
+                    "VALUES ('collection_status_collected_issue_position_purge', 'true', 'migration', CURRENT_TIMESTAMP)"
+                )
+                if purged:
+                    app_logger.info(
+                        f"Purged {purged} cached collection-status rows "
+                        "(collected-series issue position fix); series will re-match on next view"
+                    )
+            except sqlite3.OperationalError:
+                pass
+
         # Create issue_manual_status table (for manually marking issues as owned/skipped)
         c.execute("""
             CREATE TABLE IF NOT EXISTS issue_manual_status (
@@ -1798,6 +1898,50 @@ def _init_db_locked():
                 "ALTER TABLE komga_sync_config ADD COLUMN connection_valid INTEGER DEFAULT 0"
             )
 
+        # Kavita reading sync. The server URL is a setting; these hold the
+        # per-library path prefixes, each user's own Kavita auth key, and the
+        # log of what has been imported for whom.
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS kavita_library_mappings (
+                library_id INTEGER NOT NULL PRIMARY KEY,
+                kavita_path_prefix TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (library_id) REFERENCES libraries(id) ON DELETE CASCADE
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS kavita_user_links (
+                user_id INTEGER NOT NULL PRIMARY KEY,
+                credentials_encrypted BLOB,
+                credentials_nonce BLOB,
+                kavita_username TEXT,
+                connection_valid INTEGER DEFAULT 1,
+                last_sync TIMESTAMP,
+                last_sync_read_count INTEGER DEFAULT 0,
+                last_sync_progress_count INTEGER DEFAULT 0,
+                last_error TEXT,
+                last_sync_detail TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+        c.execute("PRAGMA table_info(kavita_user_links)")
+        if "last_sync_detail" not in [col[1] for col in c.fetchall()]:
+            c.execute("ALTER TABLE kavita_user_links ADD COLUMN last_sync_detail TEXT")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS kavita_sync_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                kavita_chapter_id TEXT NOT NULL,
+                kavita_path TEXT NOT NULL,
+                clu_path TEXT,
+                sync_type TEXT NOT NULL,
+                synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, kavita_chapter_id, sync_type),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """)
+
         # Create unified schedules table
         c.execute("""
             CREATE TABLE IF NOT EXISTS schedules (
@@ -1905,6 +2049,13 @@ def _init_db_locked():
             app_logger.info(
                 "Migrated schedule data from legacy tables to unified schedules table"
             )
+
+        # Schedules added after the legacy-table migration above get their
+        # row here, so an existing install has one too.
+        c.execute(
+            "INSERT OR IGNORE INTO schedules (name, frequency, time, weekday) VALUES (?, ?, ?, ?)",
+            ("kavita", "disabled", "05:30", 0),
+        )
 
         # Migration: Randomize default schedule times to reduce API thundering herd
         for sched_name, default_time in [('sync', '03:00'), ('getcomics', '03:00')]:
@@ -18467,6 +18618,33 @@ def get_reading_lists_with_source():
         return []
 
 
+def get_reading_list_sources(user_id=None):
+    """``[{id, name, source, source_hash, source_version}]`` for every list of
+    the current (or given) user that has a source, oldest first.
+
+    For the import de-duplication in ``core.reading_list_sync``. Returns None
+    (not ``[]``) when the read fails, so a caller cannot mistake an error for
+    "no list has this source" and import a duplicate.
+    """
+    try:
+        uid = _resolve_user_id(user_id)
+        with db_conn() as conn:
+            if not conn:
+                return None
+            # On the cursor, not the connection: a connection can be shared.
+            cur = conn.cursor()
+            cur.row_factory = sqlite3.Row
+            rows = cur.execute(
+                "SELECT id, name, source, source_hash, source_version FROM reading_lists "
+                "WHERE user_id = ? AND source IS NOT NULL AND source != '' ORDER BY id",
+                (uid,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        app_logger.error(f"Error reading reading-list sources: {e}")
+        return None
+
+
 def sync_reading_list_entries(list_id, new_entries, preserve_manual=True):
     """
     Sync reading list entries by diffing existing entries against new ones.
@@ -18533,7 +18711,8 @@ def sync_reading_list_entries(list_id, new_entries, preserve_manual=True):
             c.execute("DELETE FROM reading_list_entries WHERE id = ?", (entry["id"],))
             removed_count += 1
 
-        # Add new entries
+        # Add new entries, remembering each row id for the reorder below
+        added_ids = {}
         for key in to_add:
             entry = new_by_key[key]
             c.execute(

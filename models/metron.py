@@ -1112,6 +1112,32 @@ def _get_attr(obj, key, default=None):
     return getattr(obj, key, default)
 
 
+def issue_title(issue_data):
+    """The title of a Metron issue: its collection title, else its first story.
+
+    Metron keeps two: ``title`` is the name of a collected edition ("Sacred
+    Places") and ``name`` lists the stories inside it ("The Garden (I)", ...).
+    A trade is known by the former, so it wins when Metron has one (#875); a
+    single issue has none and keeps its first story title. mokkari exposes
+    them as ``collection_title`` and ``story_titles`` (and so does its
+    ``model_dump()``); the raw API names are read too.
+
+    Only real strings count, so a blank title falls through to the stories.
+    """
+    for key in ("collection_title", "title"):
+        value = _get_attr(issue_data, key, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+
+    for key in ("story_titles", "name"):
+        value = _get_attr(issue_data, key, None)
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else None
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def _to_dict(obj):
     """Convert a Pydantic model (v1 or v2) or object to a dict."""
     if hasattr(obj, "model_dump"):
@@ -1252,25 +1278,7 @@ def map_to_comicinfo(issue_data) -> Dict[str, Any]:
     teams = _get_attr(issue_data, "teams", []) or []
     teams_str = _extract_names(teams)
 
-    # Get title from story_titles/name array (first element)
-    # Mokkari model_dump() renames API "name" -> "story_titles" and "title" -> "collection_title"
-    names = _get_attr(issue_data, "story_titles", None) or _get_attr(
-        issue_data, "name", []
-    )
-    if isinstance(names, list) and names:
-        title = names[0]
-    elif isinstance(names, str):
-        title = names
-    else:
-        title = None
-
-    # Fall back to collection_title/title if story_titles is empty
-    if not title:
-        title = (
-            _get_attr(issue_data, "collection_title", None)
-            or _get_attr(issue_data, "title", None)
-            or None
-        )
+    title = issue_title(issue_data)
 
     # Rating
     rating = _get_attr(issue_data, "rating", {})
@@ -1722,6 +1730,12 @@ def search_series_list(
 # Metron's own default for ``cover_hash_near``: on digital files the right issue
 # is within 10 bits 98.6% of the time and is the only result 92% of the time.
 COVER_MATCH_DISTANCE = 10
+# How close a cover must be when the filename does not name the candidate's
+# series. Unrelated covers come within 8 bits, and "issue #1 from about that
+# year" describes hundreds of comics: "Simon Dark 001 (2007)", a series Metron
+# does not have, was taken for "Marvel Adventures The Avengers" (2006) #1 at 10
+# bits. Only a near-identical cover carries a differently named series.
+COVER_MATCH_UNNAMED_DISTANCE = 4
 # The retry for print-vs-digital trade dress (no price box or barcode on the
 # digital cover), which lands 12-18 bits off. Only ever sent with a cover year:
 # unfiltered, every query at 16 also returns unrelated covers.
@@ -1807,8 +1821,10 @@ def _cover_candidate_corroborated(
     bits, and a collected edition often carries an issue's cover exactly (a
     trade at 0 bits, ahead of the issue itself). So the filename has to agree
     on two of series, number and year, and a number it does give must not
-    contradict. A wide search returns more strangers, so it needs the series
-    and the number.
+    contradict. Number and year without the series are common to too many
+    comics to mean much, so that pair counts only when the cover is within
+    ``COVER_MATCH_UNNAMED_DISTANCE`` bits. A wide search returns more
+    strangers, so it needs the series and the number.
     """
     want_number = _norm_issue_number(issue_number)
     number_ok = bool(want_number) and want_number == _norm_issue_number(candidate["number"])
@@ -1829,7 +1845,12 @@ def _cover_candidate_corroborated(
         year_ok = (
             cover_year is not None and abs(cover_year - year) <= 1
         ) or candidate.get("series_year") == year
-    return (number_ok + series_ok + year_ok) >= 2
+    if not series_ok:
+        return (
+            number_ok and year_ok
+            and candidate["distance"] <= COVER_MATCH_UNNAMED_DISTANCE
+        )
+    return number_ok or year_ok
 
 
 def match_issue_by_cover(

@@ -327,9 +327,43 @@ cap: there is no shared call site. Tests:
 - **A `:` subtitle is an arc, like a dash** (`_classify_remaining`). "Empyre –
   Captain America #1 – 3" was already -100 and "Empyre: Avengers #1 – 3" was a
   fallback. A series whose own name holds the colon matches whole first.
+- **A title that names an issue is that issue** (`_named_issue`: an explicit
+  `#N`, else a bare number opening the text after the series name). The
+  standalone-number tier of `_score_issue` searches the whole title, so
+  "Filthy Lambs 001 (2026) (2 covers)" was downloaded as #2, and the mismatch
+  penalty never ran because the issue already counted as matched. The
+  standalone tier is now skipped when the named issue is another number; a
+  range is exempt. Tests: `TestNumberAfterTheIssueIsNotTheIssue`.
 - **Fan-made, unofficial and bootleg editions are -100** (`_UNOFFICIAL_MARKER`),
   read from the text after the series name.
 - Not covered: a limit on pack size.
+
+### An Undated Title Never Beats the Dated Release (#876)
+
+Wanted ComicTitle (2026) #5, a Usenet result set held `ComicTitle 05` and
+`ComicTitle 005 [2026] [Digital] [F] [Shan-Empire]`. The undated one scored 65,
+the real release 60, and another volume's #5 was filed and tagged as the 2026
+issue. The back-catalogue cap above does not help: the wanted issue is current.
+Tests: `tests/mocked/test_getcomics_undated_release.py`.
+
+- **No year costs 10 in both branches of `_score_year`.** It cost 10 with only
+  an issue year and nothing once a volume year was known, which is every
+  mapped series. It stays a penalty, not a cap: GetComics lists new releases
+  undated and those must still download.
+- **Bracketed groups after the year group are release tags, not title words**
+  (`_strip_release_tags`, tightness only). Only groups *after* a group holding
+  a year: text outside brackets and a group before the year still count, so a
+  wrong year is still an extra word and is not rescued by its tags. The
+  volume's start year is an expected word like the issue's.
+- **`search_criteria` converts years to int** (`_as_year`). A year passed as
+  `"2026"` never equalled one read from a title and lost the +20.
+- **Usenet and DC++ pick their ACCEPT with `better_accept`**: a result with
+  `year_matched` beats one without, whatever the scores. That is the
+  guarantee; the two scoring fixes only make the scores agree with it most of
+  the time. `year_matched` is on `ComicScore` and reached through
+  `score_result()`, which `score_getcomics_result` wraps. The GetComics sweep
+  and the simulation do not use it: they have the year-refined second search
+  for an ambiguous result set.
 
 ### A Collected Series Needs a Collected Title (#730)
 
@@ -383,6 +417,15 @@ for regular Batman #2.
 ### "The" Prefix Handling
 
 The swap logic allows matching "The Flash" with "Flash" for series flexibility. However, if a search uses "The " prefix and the result doesn't (or vice versa), it's treated as a different series to prevent false matches.
+
+### `&` Is the Word "and" in the Loose Match
+
+`_strip_loose_prefix` retries a series holding `&` with it spelled "and". Each
+strict form in `_score_series_match` normalizes one kind of punctuation, and
+the loose key turned `&` into a space but kept the word, so "Deadpool &
+Wolverine: WWIII" scored 0 against "Deadpool and Wolverine – WWIII #2 (2024)".
+Only the series is respelled: a title's "and" is never dropped against a
+series that has no `&`.
 
 ### Crossover Detection
 
