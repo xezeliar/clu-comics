@@ -201,6 +201,10 @@ class TestIssuePage:
         assert "Tag this issue" in body and "Add ComicInfo" in body
         assert "More from Batman" in body
 
+    def test_cover_is_the_full_first_page_not_the_300px_thumbnail(self, client, library):
+        body = _body(client, f"/comic/{self._id(library, 'Batman 006.cbz')}")
+        assert '/page/0" alt="Cover of' in body and "/api/thumbnail" not in body.split("sp-issue-cover")[1].split("</span>")[0]
+
     def test_reader_view_of_an_untagged_issue(self, client, library, reader):
         body = _body(client, f"/comic/{self._id(library, 'Batman 006.cbz')}")
         assert "hasn’t been tagged yet" in body and "Tag this issue" not in body

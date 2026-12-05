@@ -323,6 +323,15 @@ def _cover_date(ci):
         return year
 
 
+def _full_cover_url(path):
+    """Issue-page cover: the real first page. The cached thumbnail is 300px
+    tall, which the 240px-wide issue cover upscales into a blur. The reader
+    route only opens cbz/cbr/zip, so anything else keeps the thumbnail."""
+    if path.lower().endswith((".cbz", ".zip", ".cbr")):
+        return url_for("reading.read_comic_page", comic_path=path.lstrip("/"), page_num=0)
+    return url_for("get_thumbnail", path=path)
+
+
 @series_index_bp.route("/comic/<int:file_id>")
 def comic_page(file_id):
     row = _file_row(file_id)
@@ -396,7 +405,7 @@ def comic_page(file_id):
                          [("name", record["name"]), ("publisher", record["publisher"])]) if record else None,
         publisher_href=_url("series_index.series_index", [("publisher", record["publisher"])])
         if record and record["publisher"] else None,
-        thumbnail_url=url_for("get_thumbnail", path=row["path"]),
+        thumbnail_url=_full_cover_url(row["path"]),
         size_mb=round((row.get("size") or 0) / 1048576, 1),
     )
 
