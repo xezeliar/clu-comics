@@ -43,7 +43,7 @@
 
 <p class="text-body-secondary small d-flex flex-wrap gap-1 column-gap-3" style="margin-top: -.75rem;">
   {% for cr in credits %}<span>{{ cr.label }} {% for n in cr.names %}<a href="{{ url_for('creators.creator_page', name=n) }}">{{ n }}</a>{{ ', ' if not loop.last }}{% endfor %}</span>{% endfor %}
-  {% if owner %}{% for folder in record.folders[:2] %}<span class="sp-path" title="Folder">{{ folder }}</span>{% endfor %}{% endif %}
+  {% if owner %}{% for folder in data.folders[:2] %}<span class="sp-path" title="Folder">{{ folder }}</span>{% endfor %}{% endif %}
 </p>
 
 {% call toolbar('Search, filter and view issues') %}

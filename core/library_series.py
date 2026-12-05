@@ -193,7 +193,14 @@ def _build_model(allowed_prefixes):
         slug = next((slugs[f] for f in folders if f in slugs), None)
         tagged_files = [f for f in files if not f["untagged"]]
         cover = (tagged_files or files)[0]
-        runs = gap_runs(numbers)
+        # Each folder is its own run (Batman/Vol.1 and Vol.2 both have a #1),
+        # so gaps are found per folder: merged numbers would hide one volume's
+        # gaps behind another's issues and invent gaps neither has.
+        by_folder = defaultdict(list)
+        for r, n in zip(rs, numbers):
+            by_folder[r["parent"]].append(n)
+        runs = [run for folder in sorted(by_folder, key=lambda p: p or "")
+                for run in gap_runs(by_folder[folder])]
         record = {
             "key": key, "name": name, "publisher": publisher,
             "sort_name": _sort_name(name).lower(), "letter": _letter(name),
@@ -515,8 +522,9 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
                            sort=number_sort_key(f["number"])))
     # A series spread over several folders (Batman/Vol.1 ... Vol.4) opens on a
     # picker of those folders; ``volume`` names the one being viewed. Gap runs
-    # are computed over the merged numbers, so they mean nothing across volumes
-    # and are dropped.
+    # are computed from the issues on view (that one volume), never from the
+    # whole series: another volume's numbers would leak its gaps in here.
+    # Across volumes they mean nothing and are dropped.
     for i in issues:
         i["group"] = _folder_name(i["path"])
     multi = len({i["group"] for i in issues}) > 1
@@ -525,8 +533,9 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
     else:
         volume = ""
     grouped = multi and not volume
+    runs = gap_runs(whole_number(i["number"]) for i in issues) if owner and not grouped else []
     gaps = [{"gap": True, "first": a, "last": b, "count": b - a + 1,
-             "sort": number_sort_key(str(a))} for a, b in record["gap_runs"]] if owner and not grouped else []
+             "sort": number_sort_key(str(a))} for a, b in runs]
 
     counts = {
         "all": len(issues),
@@ -591,6 +600,10 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
 
     cont = next((i for i in issues if i["status"] == "progress"), None) \
         or next((i for i in issues if i["status"] == "unread"), None)
+    # The header (years, folders, credits) describes the issues in view: one
+    # volume's when a volume is open, else the whole series.
+    years = [y for y in (_year(i.get("year")) for i in issues) if y]
+    folders = sorted({i["path"][:max(i["path"].rfind("/"), i["path"].rfind("\\"))] for i in issues})
     return {
         "rows": page_rows, "show": show, "counts": counts, "jump": jump,
         "total_slots": total_slots, "page": page, "pages": pages, "per_page": per_page,
@@ -599,6 +612,10 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
         "matching_paths": [i["path"] for i in pool],
         "continue": cont, "grouped": grouped, "volumes": volumes, "volume": volume,
         "all_read": bool(issues) and all(i["status"] == "read" for i in issues),
+        "paths": [i["path"] for i in issues],
+        "folders": folders,
+        "years": _years_label({"year_min": min(years) if years else None,
+                               "year_max": max(years) if years else None}),
     }
 
 

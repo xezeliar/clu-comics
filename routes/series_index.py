@@ -240,23 +240,25 @@ def series_issues():
             continue
         row["thumbnail_url"] = url_for("get_thumbnail", path=row["path"])
         row["href"] = url_for("series_index.comic_page", file_id=row["id"])
-    top_credits = _top_credits(record)
+    top_credits = _top_credits(data["paths"])
     return render_template(
         "series_issues.html", record=record, data=data, owner=owner, q=q,
         all_volumes_href=_url("series_index.series_issues", [("name", name), ("publisher", publisher)]),
         view="table" if request.args.get("view") == "table" else "grid",
         link=link, page_sizes=ls.PAGE_SIZES,
         series_page=url_for("series.series_view", slug=record["slug"]) if record["slug"] else None,
-        years=ls._years_label(record), credits=top_credits,
+        years=data["years"], credits=top_credits,
         continue_href=url_for("series_index.comic_page", file_id=data["continue"]["id"])
         if data["continue"] else None,
         missing_label=_missing_label(record) if owner else "",
     )
 
 
-def _top_credits(record):
-    """The most frequent writer and penciller in a series, for its header."""
-    paths = [f["path"] for f in record["files"]]
+def _top_credits(paths):
+    """The most frequent writer and penciller among ``paths``, for the header.
+
+    ``paths`` are the issues in view, so a volume's header credits that volume.
+    """
     out = []
     if not paths:
         return out

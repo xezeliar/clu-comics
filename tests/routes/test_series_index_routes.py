@@ -291,6 +291,42 @@ class TestVolumeFolders:
     def test_no_gap_cards_across_merged_volumes(self, client, volumes):
         assert "not in your library" not in _body(client, self.URL + "&show=unread")
 
+    @pytest.fixture
+    def uneven_volumes(self, db_connection):
+        # Vol.1 owns #1 and #5 (gap #2–#4); Vol.2 owns #1–#2 (no gap). Merged,
+        # Vol.2's #2 would hide part of Vol.1's gap and Vol.1's gap would show
+        # up on Vol.2's page.
+        for folder, numbers in (("Vol.1 - 1940", ("1", "5")), ("Vol.2 - 2011", ("1", "2"))):
+            for n in numbers:
+                _file(db_connection, f"/data/DC/Batman/{folder}", f"Batman {n}.cbz", ci_number=n)
+        return db_connection
+
+    def test_a_volume_shows_only_its_own_gaps(self, client, uneven_volumes):
+        body = _body(client, self.URL + "&volume=Vol.2+-+2011")
+        assert "not in your library" not in body
+        body = _body(client, self.URL + "&volume=Vol.1+-+1940")
+        assert "#2–#4" in body and "3 issues not in your library" in body
+
+    def test_series_gap_runs_are_per_folder(self, uneven_volumes):
+        from core.library_series import get_model
+        batman = get_model(None)["by_key"]["Batman\x1fDC"]
+        assert batman["gap_runs"] == [(2, 4)] and batman["gaps"] == 3
+
+    def test_a_volume_header_describes_only_that_volume(self, client, db_connection):
+        from core.database import _backfill_file_metadata_tags
+        _file(db_connection, "/data/DC/Batman/1940", "Batman 1.cbz", ci_year="1940",
+              ci_writer="Bill Finger")
+        _file(db_connection, "/data/DC/Batman/2011", "Batman 1.cbz", ci_year="2011",
+              ci_writer="Scott Snyder")
+        _backfill_file_metadata_tags(db_connection)
+        body = _body(client, self.URL + "&volume=2011")
+        header = body[:body.index('id="issuesRoot"')]
+        assert "Scott Snyder" in header and "Bill Finger" not in header
+        assert "/data/DC/Batman/2011" in header and "/data/DC/Batman/1940" not in header
+        assert "DC · 2011" in header and "1940–2011" not in header
+        header = _body(client, self.URL).split('id="issuesRoot"')[0]
+        assert "1940–2011" in header and "/data/DC/Batman/1940" in header
+
     def test_single_folder_series_has_no_picker(self, client, library):
         body = _body(client, "/series/issues?name=Batman&publisher=DC")
         assert 'id="volumesGrid"' not in body and 'class="sp-group"' not in body
