@@ -246,7 +246,7 @@ def series_issues():
         all_volumes_href=_url("series_index.series_issues", [("name", name), ("publisher", publisher)]),
         view="table" if request.args.get("view") == "table" else "grid",
         link=link, page_sizes=ls.PAGE_SIZES,
-        series_page=url_for("series.series_view", slug=record["slug"]) if record["slug"] else None,
+        series_page=url_for("series.series_view", slug=data["slug"]) if data["slug"] else None,
         years=data["years"], credits=top_credits,
         continue_href=url_for("series_index.comic_page", file_id=data["continue"]["id"])
         if data["continue"] else None,

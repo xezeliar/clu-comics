@@ -190,7 +190,8 @@ def _build_model(allowed_prefixes):
             numbers.append(whole_number(number))
         files.sort(key=lambda f: (number_sort_key(f["number"]), f["name"].lower()))
         folders = sorted({r["parent"] for r in rs if r["parent"]})
-        slug = next((slugs[f] for f in folders if f in slugs), None)
+        folder_slugs = {f: slugs[f] for f in folders if f in slugs}
+        slug = next(iter(folder_slugs.values()), None)
         tagged_files = [f for f in files if not f["untagged"]]
         cover = (tagged_files or files)[0]
         # Each folder is its own run (Batman/Vol.1 and Vol.2 both have a #1),
@@ -209,6 +210,10 @@ def _build_model(allowed_prefixes):
             "year_min": min(years) if years else None,
             "year_max": max(years) if years else None,
             "folders": folders, "slug": slug, "tracked": bool(slug),
+            # Each volume folder maps to its own Pull List series (Detective
+            # Comics/1937 is Vol. 1, /2016 is Vol. 3): a volume's page links
+            # to its own, never to whichever folder sorted first.
+            "folder_slugs": folder_slugs,
             "untagged": sum(1 for f in files if f["untagged"]),
             "gap_runs": runs, "gaps": sum(b - a + 1 for a, b in runs),
             "cover_path": cover["path"],
@@ -604,6 +609,14 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
     # volume's when a volume is open, else the whole series.
     years = [y for y in (_year(i.get("year")) for i in issues) if y]
     folders = sorted({i["path"][:max(i["path"].rfind("/"), i["path"].rfind("\\"))] for i in issues})
+    # The Pull List series in view: an open volume links only to its own
+    # folder's series (none if that folder is not mapped), never to another
+    # volume's.
+    folder_slugs = record.get("folder_slugs", {})
+    if volume:
+        slug = next((folder_slugs[f] for f in folders if f in folder_slugs), None)
+    else:
+        slug = record.get("slug")
     return {
         "rows": page_rows, "show": show, "counts": counts, "jump": jump,
         "total_slots": total_slots, "page": page, "pages": pages, "per_page": per_page,
@@ -613,7 +626,7 @@ def series_issues(record, state, owner, show="all", q="", page=1, per_page=DEFAU
         "continue": cont, "grouped": grouped, "volumes": volumes, "volume": volume,
         "all_read": bool(issues) and all(i["status"] == "read" for i in issues),
         "paths": [i["path"] for i in issues],
-        "folders": folders,
+        "folders": folders, "slug": slug,
         "years": _years_label({"year_min": min(years) if years else None,
                                "year_max": max(years) if years else None}),
     }

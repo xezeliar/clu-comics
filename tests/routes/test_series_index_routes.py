@@ -327,6 +327,25 @@ class TestVolumeFolders:
         header = _body(client, self.URL).split('id="issuesRoot"')[0]
         assert "1940–2011" in header and "/data/DC/Batman/1940" in header
 
+    def test_a_volume_links_to_its_own_pull_list_series(self, client, volumes):
+        # Detective Comics/1937 is Vol. 1 and /2016 is Vol. 3: opening Vol. 3
+        # once linked to Vol. 1, the folder that sorted first.
+        volumes.execute("INSERT INTO series (id, name, volume, mapped_path) VALUES"
+                        " (1, 'Batman', 1, '/data/DC/Batman/Vol.1 - 1940'),"
+                        " (2, 'Batman', 2, '/data/DC/Batman/Vol.2 - 2011')")
+        volumes.commit()
+        body = _body(client, self.URL + "&volume=Vol.2+-+2011")
+        assert "/series/batman-v2-2" in body and "/series/batman-v1-1" not in body
+        body = _body(client, self.URL + "&volume=Vol.1+-+1940")
+        assert "/series/batman-v1-1" in body and "/series/batman-v2-2" not in body
+
+    def test_an_unmapped_volume_has_no_pull_list_link(self, client, volumes):
+        volumes.execute("INSERT INTO series (id, name, volume, mapped_path) VALUES"
+                        " (1, 'Batman', 1, '/data/DC/Batman/Vol.1 - 1940')")
+        volumes.commit()
+        body = _body(client, self.URL + "&volume=Vol.2+-+2011")
+        assert "Pull List series page" not in body
+
     def test_single_folder_series_has_no_picker(self, client, library):
         body = _body(client, "/series/issues?name=Batman&publisher=DC")
         assert 'id="volumesGrid"' not in body and 'class="sp-group"' not in body
