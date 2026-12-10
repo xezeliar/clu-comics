@@ -310,6 +310,13 @@ cap: there is no shared call site. Tests:
   would reject every long run for a mid-run issue on the reading-list path,
   which has no volume year. With no volume year a pack dated one year off is
   penalised but kept (cover date against store date).
+- **A pack whose span opens before the wanted volume began is -100** (#858,
+  `_span_starts_before_volume`). The span rule above made "Marvel Adventures –
+  Spider-Man #1 – 61 (2005-2010)" a year match for the 2010 series' #1, tying
+  with the real pack, because one run ended the year the next began. It asks
+  nothing about "#1": a run cannot predate its own series. One year of
+  tolerance, range titles only, and only with a volume year, so the
+  reading-list path is untouched.
 - **The best FALLBACK wins** (`better_fallback`, used by the sweep, the
   simulation, Usenet and DC++). All four kept the first one, so a pack that
   barely qualified beat a clean one later in the list.
@@ -392,6 +399,15 @@ so the series could only ever download the wrong thing.
   ("TPB", "TPB/HC"), which is how ComicVine names a one-volume trade's only
   issue. The filer shares the function, so such a series now reads a `v01`
   filename marker as the number too. That only adds matches.
+- **And an issue Metron named for its series** (#856): Metron's issue name is
+  the series, the series type's format, the year and the number ("The Power
+  Fantasy TPB (2025) #3"), and the stored series name carries no format. The
+  series scored as singles, so the 2024 single #3 was downloaded as trade
+  volume 3 and downloaded again when deleted. The format must sit directly
+  before the "(year) #n" that ends the name (`_SERIES_FORMAT_ISSUE_NAME`); a
+  single there is "Series (2024) #3". No series type is stored, which is why
+  this reads the name. A single already filed as a volume still reads as
+  owned: nothing in its name says otherwise, so the user deletes it.
 - DC++'s `_normalize_hub_title` drops the `vN` token before scoring, so a
   collected series finds nothing there rather than the single. Not fixed.
 

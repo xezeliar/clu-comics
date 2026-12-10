@@ -463,6 +463,25 @@ def _init_db_locked():
             c.execute("ALTER TABLE file_index ADD COLUMN ci_cvid INTEGER")
             app_logger.info("Migrating file_index: adding ci_cvid column")
 
+        # Migration: Add page_count -- how many pages the archive holds, for
+        # the OPDS page-streaming link (pse:count is required on every entry).
+        # NULL = not counted yet. Filled the first time a feed lists the file
+        # (core.issue_lookup.fill_page_counts) and corrected whenever a page
+        # route finds the archive disagrees (note_page_count).
+        if "page_count" not in columns:
+            c.execute("ALTER TABLE file_index ADD COLUMN page_count INTEGER")
+            app_logger.info("Migrating file_index: adding page_count column")
+
+        # Migration: Add ci_summary -- ComicInfo <Summary>, shown on OPDS issue
+        # entries and in the token API. Same contract as ci_provider: NULL =
+        # not yet read, '' = read and there is none. The NULL is what puts an
+        # already-scanned comic into the idle backfill queue
+        # (get_files_needing_metronid_backfill), so existing libraries fill in
+        # without a full rescan being asked for.
+        if "ci_summary" not in columns:
+            c.execute("ALTER TABLE file_index ADD COLUMN ci_summary TEXT")
+            app_logger.info("Migrating file_index: adding ci_summary column")
+
         # Create indexes for file_index table
         c.execute("CREATE INDEX IF NOT EXISTS idx_file_index_name ON file_index(name)")
         c.execute(
@@ -5394,7 +5413,7 @@ def update_file_metadata(file_id, metadata_dict, scanned_at, has_comicinfo=None)
                     ci_inker = ?, ci_colorist = ?, ci_letterer = ?, ci_coverartist = ?,
                     ci_publisher = ?, ci_genre = ?, ci_characters = ?,
                     ci_teams = ?, ci_editor = ?, ci_translator = ?,
-                    ci_metronid = ?, ci_provider = ?, ci_cvid = ?,
+                    ci_metronid = ?, ci_provider = ?, ci_cvid = ?, ci_summary = ?,
                     metadata_scanned_at = ?, has_comicinfo = ?
                 WHERE id = ?
             """,
@@ -5424,6 +5443,8 @@ def update_file_metadata(file_id, metadata_dict, scanned_at, has_comicinfo=None)
                     # '' = read, no recognisable provider (see the migration).
                     metadata_dict.get("ci_provider") or "",
                     _as_metron_id(metadata_dict.get("ci_cvid")) or 0,
+                    # '' = read, no <Summary>; keeps the file out of the backfill.
+                    str(metadata_dict.get("ci_summary") or ""),
                     scanned_at,
                     has_comicinfo if has_comicinfo is not None else 0,
                     file_id,
@@ -5793,6 +5814,15 @@ def _cvid_for_index(comicinfo_dict, authoritative=False):
     return 0 if authoritative else None
 
 
+def _summary_for_index(comicinfo_dict, authoritative):
+    """ci_summary for update_file_index_from_comicinfo: the text when the dict
+    names a Summary, '' when the archive was replaced with a dict that has
+    none, else None (unknown, left for the scanner to read from the XML)."""
+    if "Summary" in comicinfo_dict:
+        return str(comicinfo_dict.get("Summary") or "")
+    return "" if authoritative else None
+
+
 def update_file_index_from_comicinfo(file_path, comicinfo_dict, authoritative=False):
     """
     Update file_index name and ci_ columns from a ComicInfo-style metadata dict.
@@ -5890,7 +5920,8 @@ def update_file_index_from_comicinfo(file_path, comicinfo_dict, authoritative=Fa
                     modified_at = COALESCE(?, modified_at),
                     ci_metronid = COALESCE(?, ci_metronid),
                     ci_provider = COALESCE(?, ci_provider),
-                    ci_cvid = COALESCE(?, ci_cvid)
+                    ci_cvid = COALESCE(?, ci_cvid),
+                    ci_summary = COALESCE(?, ci_summary)
                 WHERE path = ?
                 """,
                 (
@@ -5914,6 +5945,9 @@ def update_file_index_from_comicinfo(file_path, comicinfo_dict, authoritative=Fa
                     # Same COALESCE reasoning as ci_metronid: a merge may carry an
                     # existing CV id forward that this dict does not name.
                     _cvid_for_index(comicinfo_dict, authoritative),
+                    # Same again: a dict that does not name a Summary says
+                    # nothing about the one a merge kept in the archive.
+                    _summary_for_index(comicinfo_dict, authoritative),
                     file_path,
                 ),
             )
@@ -6082,7 +6116,7 @@ def get_files_needing_metronid_backfill(limit=1000):
             WHERE type = 'file'
             AND (LOWER(path) LIKE '%.cbz' OR LOWER(path) LIKE '%.zip')
             AND has_comicinfo = 1
-            AND (ci_metronid IS NULL OR ci_cvid IS NULL)
+            AND (ci_metronid IS NULL OR ci_cvid IS NULL OR ci_summary IS NULL)
             ORDER BY modified_at DESC
             LIMIT ?
             """,
@@ -9040,7 +9074,7 @@ def _metadata_browse_page(axis, filters, sort, offset, limit, allowed_prefixes):
                 order = "CAST(ci_year AS INTEGER) DESC, ci_series COLLATE NOCASE, CAST(ci_number AS INTEGER)"
             c.execute(
                 "SELECT name, path, size, ci_title, ci_series, ci_number,"
-                " ci_year, ci_publisher, has_comicinfo"
+                " ci_year, ci_publisher, has_comicinfo, ci_writer, ci_summary"
                 " FROM file_index " + where_sql +
                 " ORDER BY " + order + " LIMIT ? OFFSET ?",
                 params + [limit, offset],
@@ -9057,6 +9091,8 @@ def _metadata_browse_page(axis, filters, sort, offset, limit, allowed_prefixes):
                     "year": r["ci_year"] or "",
                     "publisher": r["ci_publisher"] or "",
                     "has_comicinfo": r["has_comicinfo"],
+                    "writer": r["ci_writer"] or "",
+                    "summary": r["ci_summary"] or "",
                 })
             conn.close()
             out = {"items": items, "total": total, "level": "issue",
@@ -12287,6 +12323,31 @@ def get_reading_list_stack_items(limit=10, user_id=None):
         conn.close()
 
 
+def get_stack_items(limit=10):
+    """On the Stack: the next unread issue of each subscribed series and of
+    each bookmarked reading list, as one list.
+
+    Two sources, one section. Each is already limited and sorted; they are
+    merged here so every surface (the dashboard, the full-page view, the OPDS
+    feed) shows the same stack. A bookmarked list and a subscribed series can
+    point at the same next issue: it is shown once, keeping whichever source
+    sorts higher. For the current user; the caller applies their folder grants.
+    """
+    items = get_on_the_stack_items(limit=limit)
+    items += get_reading_list_stack_items(limit=limit)
+    items.sort(
+        key=lambda x: x.get("last_read_at") or x.get("added_at") or "",
+        reverse=True,
+    )
+    deduped, seen = [], set()
+    for item in items:
+        if item["file_path"] in seen:
+            continue
+        seen.add(item["file_path"])
+        deduped.append(item)
+    return deduped[:limit]
+
+
 def set_series_subscription(series_id, enabled):
     """Set the On the Stack subscription status for a series."""
     try:
@@ -13446,6 +13507,32 @@ def get_reading_lists_page(viewer_id=None, tags=None, sort=READING_LIST_DEFAULT_
     except Exception as e:
         app_logger.error(f"Error getting reading lists page: {e}")
         return empty
+
+
+def get_reading_list_matched_counts(list_ids):
+    """``{list_id: entries that have a file}`` for the given lists, in one
+    query. A list with none is absent."""
+    ids = [int(i) for i in list_ids or []]
+    if not ids:
+        return {}
+    try:
+        with db_conn() as conn:
+            if not conn:
+                return {}
+            rows = conn.execute(
+                f"""
+                SELECT reading_list_id, COUNT(*)
+                FROM reading_list_entries
+                WHERE reading_list_id IN ({_in_placeholders(ids)})
+                  AND COALESCE(manual_override_path, matched_file_path) IS NOT NULL
+                GROUP BY reading_list_id
+                """,
+                ids,
+            ).fetchall()
+        return {row[0]: row[1] for row in rows}
+    except Exception as e:
+        app_logger.error(f"Error counting matched reading list entries: {e}")
+        return {}
 
 
 def get_reading_list_matching_ids(tags=None, query=None, show=None, viewer_id=None,

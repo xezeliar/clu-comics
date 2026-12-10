@@ -26,17 +26,15 @@ Contract notes for anyone touching this file:
 
 import json
 import os
-import re
 import traceback
 import zipfile
 import zlib
 
-import rarfile
 from flask import Blueprint, Response, current_app, request, jsonify, send_file
 
 from core.app_logging import app_logger
 from core.auth import enforce_path_access
-from core.comic_pages import _extract_single_rar_entry, _is_valid_image_data
+from core import comic_pages
 from helpers import describe_archive_error
 from core.reading_sessions import note_reading_activity
 from core.database import (
@@ -251,35 +249,12 @@ def api_mark_comic_read():
         return jsonify({"error": "Missing path parameter"}), 400
 
     # Extract metadata from ComicInfo.xml if available
-    comic_info = None
-    writer = ""
-    penciller = ""
-    characters = ""
-    publisher = ""
-    try:
-        from core.comicinfo import read_comicinfo_from_zip
+    from core.comicinfo import read_credits
 
-        if os.path.exists(comic_path) and comic_path.lower().endswith((".cbz", ".zip")):
-            comic_info = read_comicinfo_from_zip(comic_path)
-            if comic_info:
-                writer = comic_info.get("Writer", "")
-                penciller = comic_info.get("Penciller", "")
-                characters = comic_info.get("Characters", "")
-                publisher = comic_info.get("Publisher", "")
-    except Exception as e:
-        app_logger.warning(f"Could not extract ComicInfo.xml metadata: {e}")
+    credits, comic_info = read_credits(comic_path)
 
     try:
-        mark_issue_read(
-            comic_path,
-            read_at,
-            page_count,
-            time_spent,
-            writer=writer,
-            penciller=penciller,
-            characters=characters,
-            publisher=publisher,
-        )
+        mark_issue_read(comic_path, read_at, page_count, time_spent, **credits)
         clear_stats_cache_prefix(f"u{current_user_id()}:")  # per-user reading caches
         # Close the reader's session. Only with a session id: this route is
         # also the grid's "Mark as read", which is not a sitting.
@@ -379,109 +354,28 @@ def read_comic_page(comic_path, page_num):
         return _error_image()
 
     try:
-        # Determine archive type
-        ext = os.path.splitext(comic_path)[1].lower()
-
-        # Get list of image files from archive
-        image_files = []
-        archive = None
-
-        if ext in [".cbz", ".zip"]:
-            archive = zipfile.ZipFile(comic_path, "r")
-            all_files = archive.namelist()
-        elif ext == ".cbr":
-            archive = rarfile.RarFile(comic_path, "r")
-            all_files = archive.namelist()
-        else:
-            return jsonify({"error": "Unsupported file format"}), 400
-
-        # Filter for image files
-        image_extensions = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
-        for filename in all_files:
-            if filename.lower().endswith(image_extensions):
-                # Skip macOS metadata files
-                if not filename.startswith("__MACOSX") and not os.path.basename(
-                    filename
-                ).startswith("."):
-                    image_files.append(filename)
-
-        # Sort naturally
-        def natural_sort_key(s):
-            return [
-                int(text) if text.isdigit() else text.lower()
-                for text in re.split("([0-9]+)", s)
-            ]
-
-        image_files.sort(key=natural_sort_key)
-
-        # Check if page number is valid
-        if page_num < 0 or page_num >= len(image_files):
-            return jsonify({"error": "Invalid page number"}), 400
-
-        # Read the requested page
-        target_file = image_files[page_num]
-        image_data = None
-        rar_read_failed = False
-
-        if ext == ".cbr":
-            try:
-                image_data = archive.read(target_file)
-                if not _is_valid_image_data(image_data):
-                    app_logger.warning(
-                        f"rarfile returned truncated data for {target_file} from {comic_path}"
-                    )
-                    image_data = None
-                    rar_read_failed = True
-            except Exception as exc:
-                app_logger.warning(
-                    f"rarfile failed to read {target_file} from {comic_path} "
-                    f"({type(exc).__name__}), falling back to subprocess extraction"
-                )
-                rar_read_failed = True
-
-            if rar_read_failed:
-                if archive:
-                    archive.close()
-                    archive = None
-                image_data = _extract_single_rar_entry(comic_path, target_file)
-                if image_data is None:
-                    return _error_image()
-        else:
-            image_data = archive.read(target_file)
-
-        # Close archive
-        if archive:
-            archive.close()
-
-        # Determine mime type
-        file_ext = os.path.splitext(target_file)[1].lower()
-        mime_types = {
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".png": "image/png",
-            ".gif": "image/gif",
-            ".webp": "image/webp",
-            ".bmp": "image/bmp",
-        }
-        mime_type = mime_types.get(file_ext, "image/jpeg")
-
-        # Return image
+        image_data, mime_type = comic_pages.read_page(comic_path, page_num)
         return Response(image_data, mimetype=mime_type)
+
+    except comic_pages.UnsupportedFormat:
+        return jsonify({"error": "Unsupported file format"}), 400
+
+    except comic_pages.PageOutOfRange:
+        return jsonify({"error": "Invalid page number"}), 400
+
+    except comic_pages.PageUnreadable:
+        return _error_image()
 
     except (zipfile.BadZipFile, zlib.error) as e:
         app_logger.warning(
             f"Damaged archive, cannot read page {page_num} from {comic_path}: "
             f"{describe_archive_error(e)}"
         )
-        if archive:
-            archive.close()
         return _error_image()
 
     except Exception as e:
         app_logger.error(f"Error reading comic page {page_num} from {comic_path}: {e}")
         app_logger.error(traceback.format_exc())
-        if archive:
-            archive.close()
         return _error_image()
 
 
@@ -500,67 +394,31 @@ def read_comic_page_info(comic_path, page_num):
     if not os.path.exists(comic_path):
         return jsonify({"success": False, "error": "File not found"}), 404
 
+    if not comic_pages.is_supported(comic_path):
+        return jsonify({"success": False, "error": "Unsupported format"}), 400
+
     try:
-        ext = os.path.splitext(comic_path)[1].lower()
-        archive = None
-
-        if ext in [".cbz", ".zip"]:
-            archive = zipfile.ZipFile(comic_path, "r")
-        elif ext == ".cbr":
-            archive = rarfile.RarFile(comic_path, "r")
-        else:
-            return jsonify({"success": False, "error": "Unsupported format"}), 400
-
-        # Get list of image files
-        image_extensions = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
-        image_files = []
-        for filename in archive.namelist():
-            if filename.lower().endswith(image_extensions):
-                if not filename.startswith("__MACOSX") and not os.path.basename(
-                    filename
-                ).startswith("."):
-                    image_files.append(filename)
-
-        # Sort naturally
-        def natural_sort_key(s):
-            return [
-                int(text) if text.isdigit() else text.lower()
-                for text in re.split("([0-9]+)", s)
-            ]
-
-        image_files.sort(key=natural_sort_key)
-
-        if page_num < 0 or page_num >= len(image_files):
-            archive.close()
-            return jsonify({"success": False, "error": "Invalid page number"}), 400
-
-        target_file = image_files[page_num]
-
-        # Get file info from archive
-        info = archive.getinfo(target_file)
-        file_size = info.file_size if hasattr(info, "file_size") else info.compress_size
-        file_name = os.path.basename(target_file)
-
-        archive.close()
-
-        return jsonify(
-            {
-                "success": True,
-                "page_num": page_num,
-                "file_name": file_name,
-                "file_size": file_size,
-                "archive_path": target_file,
-            }
-        )
-
+        entries = comic_pages.page_entries(comic_path)
     except Exception as e:
         detail = describe_archive_error(e)
         app_logger.error(
             f"Error getting page info for {comic_path} page {page_num}: {detail}"
         )
-        if archive:
-            archive.close()
         return jsonify({"success": False, "error": detail}), 500
+
+    if page_num < 0 or page_num >= len(entries):
+        return jsonify({"success": False, "error": "Invalid page number"}), 400
+
+    entry = entries[page_num]
+    return jsonify(
+        {
+            "success": True,
+            "page_num": page_num,
+            "file_name": os.path.basename(entry["name"]),
+            "file_size": entry["size"],
+            "archive_path": entry["name"],
+        }
+    )
 
 
 @reading_bp.route("/api/read/<path:comic_path>/info")
@@ -579,39 +437,17 @@ def read_comic_info(comic_path):
         return jsonify({"error": "Comic file not found"}), 404
 
     try:
-        # Determine archive type
-        ext = os.path.splitext(comic_path)[1].lower()
-
-        # Get list of image files from archive
-        image_files = []
-
-        if ext in [".cbz", ".zip"]:
-            with zipfile.ZipFile(comic_path, "r") as archive:
-                all_files = archive.namelist()
-        elif ext == ".cbr":
-            with rarfile.RarFile(comic_path, "r") as archive:
-                all_files = archive.namelist()
-        else:
-            return jsonify({"error": "Unsupported file format"}), 400
-
-        # Filter for image files
-        image_extensions = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
-        for filename in all_files:
-            if filename.lower().endswith(image_extensions):
-                # Skip macOS metadata files
-                if not filename.startswith("__MACOSX") and not os.path.basename(
-                    filename
-                ).startswith("."):
-                    image_files.append(filename)
-
         return jsonify(
             {
                 "success": True,
-                "page_count": len(image_files),
+                "page_count": comic_pages.page_count(comic_path),
                 "filename": os.path.basename(comic_path),
                 **get_reader_display_fields(comic_path),
             }
         )
+
+    except comic_pages.UnsupportedFormat:
+        return jsonify({"error": "Unsupported file format"}), 400
 
     except Exception as e:
         app_logger.error(f"Error getting comic info for {comic_path}: {e}")

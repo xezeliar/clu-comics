@@ -5078,33 +5078,15 @@ def api_continue_reading():
 def api_on_the_stack():
     """Get next unread issues for subscribed series and bookmarked reading lists."""
     try:
-        from core.database import (
-            get_on_the_stack_items, get_reading_list_stack_items
-        )
+        from core.database import get_stack_items
 
         limit = request.args.get("limit", 10, type=int)
         if limit > 100:
             limit = 100
 
-        # Two sources, one section. Each is already limited and sorted; merging
-        # here (rather than in the client) keeps the folder-scope filter below
-        # covering both.
-        items = get_on_the_stack_items(limit=limit)
-        items += get_reading_list_stack_items(limit=limit)
-
-        # A bookmarked list and a subscribed series can point at the same next
-        # issue — show it once, keeping whichever source sorts higher.
-        items.sort(
-            key=lambda x: x.get("last_read_at") or x.get("added_at") or "",
-            reverse=True,
-        )
-        deduped, seen = [], set()
-        for item in items:
-            if item["file_path"] in seen:
-                continue
-            seen.add(item["file_path"])
-            deduped.append(item)
-        items = deduped[:limit]
+        # Both sources merged and de-duplicated in one place, shared with the
+        # OPDS feed, so the folder-scope filter below covers both.
+        items = get_stack_items(limit=limit)
 
         # Folder-scope: hide next-up issues in folders the user can't access.
         items = filter_paths_for_user(current_user(), items, key='file_path')
@@ -6534,6 +6516,9 @@ def save_system_perf_config():
         set_setting("IGNORED_TERMS", data.get("ignored_terms", "") or "")
         set_setting("IGNORED_FILES", data.get("ignored_files", "") or "")
         set_setting("ENABLE_DEBUG_LOGGING", bool(data.get("enableDebugLogging", False)))
+        # Written only when sent, so a cached older page cannot switch it off.
+        if "opdsMarkRead" in data:
+            set_setting("OPDS_MARK_READ", bool(data.get("opdsMarkRead")))
         set_setting("XML_YEAR", bool(data.get("xmlYear", False)))
         set_setting("XML_MARKDOWN", bool(data.get("xmlMarkdown", False)))
         set_setting("XML_LIST", bool(data.get("xmlList", False)))
@@ -6764,6 +6749,7 @@ def config_page():
         flaresolverrEnabled=st["FLARESOLVERR_ENABLED"],
         downloadAllowPrivateHosts=st["DOWNLOAD_ALLOW_PRIVATE_HOSTS"],
         enableDebugLogging=st["ENABLE_DEBUG_LOGGING"],
+        opdsMarkRead=st["OPDS_MARK_READ"],
         bootstrapTheme=get_user_preference("bootstrap_theme", default="default"),
         # The site-default Appearance panel (routes/auth.py).
         site_appearance=normalize_appearance({
