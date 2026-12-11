@@ -159,6 +159,9 @@ def mark_read():
         success = mark_issue_read(path)
         if success:
             _invalidate_reading_caches()
+            # The issue page's read toggle; sent to Metron off-request.
+            from core.metron_scrobble import queue_scrobbles
+            queue_scrobbles([path])
             return jsonify({"success": True})
         else:
             return jsonify({"success": False, "error": "Failed to mark issue as read"}), 500

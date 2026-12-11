@@ -236,6 +236,19 @@ class TestBulkRead:
         d = client.post("/api/mark-comic-read/bulk", json={"paths": paths[:1], "read": False}).get_json()
         assert d["changed"] == paths[:1]
 
+    def test_newly_read_issues_are_queued_for_metron(self, client, library, monkeypatch):
+        queued = []
+        monkeypatch.setattr("core.metron_scrobble.queue_scrobbles", lambda paths: queued.append(list(paths)))
+        paths = ["/data/DC/Batman/Batman 001.cbz", "/data/DC/Batman/Batman 002.cbz"]
+        client.post("/api/mark-comic-read/bulk", json={"paths": paths[:1], "read": True})
+        client.post("/api/mark-comic-read/bulk", json={"paths": paths, "read": True})
+        # Only what changed: 001 was already read the second time.
+        assert queued == [paths[:1], paths[1:]]
+        # Unread (and an Undo) stays local; Metron has no unscrobble.
+        client.post("/api/mark-comic-read/bulk", json={"paths": paths, "read": False})
+        client.post("/api/mark-comic-read/bulk", json={"paths": paths, "read": False})
+        assert len(queued) == 2
+
     def test_rejects_bad_input(self, client, library):
         assert client.post("/api/mark-comic-read/bulk", json={"paths": []}).status_code == 400
         assert client.post("/api/mark-comic-read/bulk", json={"paths": "x"}).status_code == 400

@@ -458,5 +458,10 @@ def api_mark_read_bulk():
         clear_stats_cache_prefix(f"u{current_user_id()}:")
     except Exception as e:
         app_logger.debug(f"bulk read: stats cache not cleared: {e}")
+    if read and changed:
+        # Off-request: one Metron lookup + scrobble per issue. Unread is local
+        # only (Metron has no unscrobble), so an Undo does not reach Metron.
+        from core.metron_scrobble import queue_scrobbles
+        queue_scrobbles(changed)
     return jsonify({"success": True, "changed": changed,
                     "unchanged": len(paths) - len(changed)})

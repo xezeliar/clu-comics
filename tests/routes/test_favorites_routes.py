@@ -103,6 +103,26 @@ class TestIssuesReadEndpoints:
         assert resp.get_json()["success"] is True
         mock_cache.assert_called_once()
 
+    @patch("core.metron_scrobble.queue_scrobbles")
+    @patch("routes.favorites._invalidate_reading_caches")
+    @patch("routes.favorites.mark_issue_read", return_value=True)
+    def test_mark_read_queues_a_metron_scrobble(self, mock_mark, mock_cache, mock_queue, client):
+        client.post("/api/favorites/issues", json={"path": "/data/DC/Batman.cbz"})
+        mock_queue.assert_called_once_with(["/data/DC/Batman.cbz"])
+
+    @patch("core.metron_scrobble.queue_scrobbles")
+    @patch("routes.favorites.mark_issue_read", return_value=False)
+    def test_failed_mark_read_is_not_scrobbled(self, mock_mark, mock_queue, client):
+        client.post("/api/favorites/issues", json={"path": "/data/DC/Batman.cbz"})
+        mock_queue.assert_not_called()
+
+    @patch("core.metron_scrobble.queue_scrobbles")
+    @patch("routes.favorites._invalidate_reading_caches")
+    @patch("routes.favorites.unmark_issue_read", return_value=True)
+    def test_unmark_read_is_not_scrobbled(self, mock_unmark, mock_cache, mock_queue, client):
+        client.delete("/api/favorites/issues", json={"path": "/data/DC/Batman.cbz"})
+        mock_queue.assert_not_called()
+
     def test_mark_read_missing_path(self, client):
         resp = client.post("/api/favorites/issues", json={})
         assert resp.status_code == 400
