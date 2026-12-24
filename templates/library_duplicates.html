@@ -22,11 +22,22 @@
 
   <p class="text-muted small mb-3">
     <strong>Exact</strong> groups are byte-for-byte identical files, found by the library health
-    scan, so only files it has already checked appear here. <strong>Likely</strong> groups are
+    scan, so only files it has already checked appear here. <strong>Same pages</strong> groups
+    hold exactly the same page images in different files: one copy is tagged and the other is
+    not, or one was repacked. They are as certain as an exact group. <strong>Likely</strong> groups are
     tagged as the same series, issue and year, or sit in one folder with names that differ only
     by a copy marker &mdash; they may be different scans or variants, so check before you trash.
     Nothing is removed unless you choose a copy to keep; the others go to the trash and can be
     restored.
+  </p>
+  <p class="text-muted small mb-3">
+    The library health scan also compares the copies in a <strong>Likely</strong> group by
+    content: the pages they share and their covers. <strong>Verified</strong> means they share
+    pages, or have the same cover and length. <strong>Different covers</strong> means the covers
+    differ and no page is shared, so they may be different comics that are tagged or named alike
+    (or variant covers of one issue); these are listed last and do not count toward the Library
+    Health score. <strong>Not verified</strong> is the normal state before the scan has reached
+    a file, and for CBR and PDF files, which cannot be compared this way.
   </p>
   <p class="text-muted small mb-3">
     Four ways to clear a group: <strong>Keep selected, trash the rest</strong>;

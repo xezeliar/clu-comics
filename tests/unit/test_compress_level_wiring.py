@@ -1,7 +1,7 @@
 """The Compression Level must survive the round trip from the Config page.
 
-Same shape as test_date_check_settings_wiring: the File Processing tab collects
-element ids into a JSON payload for /api/config/file-processing, so a setting
+Same shape as test_date_check_settings_wiring: a section saves its data-setting
+inputs through /api/setup/settings, so a setting
 can be rendered and read by the compressor and still be impossible to change
 from the UI. Source-level assertions, because app.py cannot be imported in tests.
 """
@@ -12,6 +12,7 @@ import pytest
 
 from cbz_ops.compress import LEVELS, DEFAULT_LEVEL
 from core.settings import SETTINGS_SCHEMA
+from tests.unit.settings_page_wiring import assert_saved_by_section
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -51,9 +52,24 @@ def test_each_option_is_preselected_from_the_stored_level(config_html):
         assert f"compressLevel == '{level}'" in block
 
 
-def test_field_is_collected_into_the_save_payload(config_html):
-    payload = config_html.split("async function saveFileProcessingSettings()")[1].split("fetch(")[0]
-    assert "compressLevel" in payload
+@pytest.mark.parametrize("element_id,key,section", [
+    ("autoCompress", "auto_compress", "file-processing"),
+    ("compressLevel", "compress_level", "file-processing"),
+    ("reviewBeforeDownload", "review_before_download", "search-variants"),
+])
+def test_field_is_saved_by_its_section(config_html, element_id, key, section):
+    assert_saved_by_section(config_html, element_id, key, section)
+
+
+def test_partial_save_refuses_an_unknown_level():
+    from core.setup_settings import validate_wizard_settings
+    assert validate_wizard_settings({"compress_level": "tiny"})
+    assert validate_wizard_settings({"compress_level": "balanced"}) is None
+
+
+def test_site_defaults_save_covers_motion(config_html):
+    save = config_html.split("function saveSiteDefaultSettings()")[1].split("}")[0]
+    assert "'motion'" in save
 
 
 def test_endpoint_validates_before_storing(save_handler):

@@ -193,6 +193,13 @@
       s[k] = e.target.checked;
       draw();
     });
+    // The choices are buttons, which fire no change event; the Settings page's
+    // unsaved-changes dot (settings-page.js) listens for one.
+    root.addEventListener('click', function (e) {
+      if (e.target.closest('[data-theme], [data-accent], button[data-mode]')) {
+        root.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
     // Arrow keys move between the tiles (or swatches) and select, as radios do.
     root.addEventListener('keydown', function (e) {
       var steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };

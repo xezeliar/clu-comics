@@ -36,10 +36,9 @@ def test_gestures_script_is_loaded_everywhere_and_opens_the_existing_menu():
 
 
 def test_settings_search_is_wired():
-    html = _read("templates/config.html")
-    assert "search_input('settingsSearch', 'Search settings'" in html
-    assert "js/clu-settings-search.js" in html
-    assert "settingsCount" in _read("static/js/clu-settings-search.js")
+    assert "partials/settings_nav.html" in _read("templates/config.html")
+    assert 'id="settingsSearch"' in _read("templates/partials/settings_nav.html")
+    assert "getElementById('settingsSearch')" in _read("static/js/settings-page.js")
 
 
 def test_reader_footer_has_progress_line_and_loupe():

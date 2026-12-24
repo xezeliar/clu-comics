@@ -154,10 +154,34 @@ It adds three kinds of entry to this list:
   just this check, without hashing anything; the **Empty folders** filter shows
   only these entries.
 
-**Review duplicates** lists files with identical content (*exact*) and files
+**Review duplicates** lists files with identical content (*exact*), files that
+hold exactly the same page images in different packaging (*same pages*: one copy
+is tagged and the other is not, or one was repacked; CBZ and ZIP only), and files
 tagged as the same series, issue and year *and* named alike (a tag that contradicts the filename, such as an event's spin-offs all tagged as the parent series, is not treated as a duplicate), or one folder's names that differ only
 by a copy marker like `(1)` (*likely* — they may be variants, so check). Pick the
 copy to keep; the others go to the Trash. Nothing is removed automatically.
+
+The scan also compares the copies in a *likely* group by content, and each group
+shows what it found:
+
+- **Verified**: the copies share pages (at least half of the shorter copy), or
+  they have the same cover and about the same number of pages.
+- **Same tags, different covers** (or **Same name, different covers**): the
+  covers differ and no page is shared. These may be different comics that are
+  tagged or named alike, or variant covers of one issue. They are listed last,
+  no copy is pre-selected, and they do not count toward the score.
+- **Not verified**: the content has not been compared. This is normal before
+  the scan has reached a file, and for CBR and PDF files, which cannot be
+  compared this way.
+
+The comparison uses each file's own pages and cover, so it works the same for a
+comic that no metadata provider knows. The suggested copy to keep is, in order:
+undamaged, the copy that contains every page of the others, tagged, a CBZ,
+larger, newer. The reason is shown beside it.
+
+A *same pages* group counts toward the score like an exact one. If the same
+copies are already listed as a *likely* group, they stay there and read
+**Verified**, so nothing is listed twice.
 
 The score beside **Library Health** in the File Manager menu is 100 minus a capped penalty
 for open damage, duplicate groups and strays. It turns red when a file has failed
