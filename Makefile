@@ -16,7 +16,7 @@
 # docker-compose.yaml must use the same image name; it uses :latest.
 
 IMAGE ?= xezeliars/comic-utils-web
-TAG   ?= 7.5.3.xezeliar.20261211
+TAG   ?= 7.6.xezeliar.20261224
 REF   := $(IMAGE):$(TAG)
 ARGS  ?=
 
